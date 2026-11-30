@@ -19,7 +19,7 @@ import {
 
 import {
   legToFixed, stepToPrec, speak, pMod, findMinMaxMid, clamp,
-  keyAccel, hexToRGBA, announceLive, logAct,
+  keyAccel, hexToRGBA, announceLive, announceSettled, logAct,
   descMoreKeys, hideMoreKeys
 } from '../foundation/js/kl-unl-utils.js';
 
@@ -479,7 +479,7 @@ class App {
   cacheDom() {
     this.canvas         = document.getElementById('sky');
     this.ctx            = this.canvas.getContext('2d');
-    this.desc           = document.getElementById('diagramDesc');
+    this.srStatus       = document.getElementById('sr-status');
     this.sightlinesCBox = document.getElementById('sightlines');
     this.diagramHeading = document.getElementById('diagramHeading');
     this.asterismName   = document.getElementById('asterism-name');
@@ -709,17 +709,14 @@ class App {
     else if (this.sortKey == 'dec'  )  { s2 = 'declination';         }
     else if (this.sortKey == 'dist' )  { s2 = 'distance from Earth'; }
     
-    // Announce table sorts under Safari+Voiceover
+    // Announce table sorts under Safari+VoiceOver
     // (note Chrome will ignore this because it ignores the structural aria-sort
     // update that occurs for the parent <th> element, assuming that the button
     // state change is the only relevant change to occur)
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => { 
-      if (this.sortKey != null)  {
-        s0 = 'The table of stars is sorted in ' + s1 + ' order by ' + s2 + '.';
-        announceLive(this.desc, s0);
-      }
-    }, 150);
+    if (this.sortKey != null)  {
+      s0 = 'The table of stars is sorted in ' + s1 + ' order by ' + s2 + '.';
+      announceLive(this.srStatus, s0);
+    }
   }
 
   updateSortHeaders() {
@@ -1088,12 +1085,13 @@ class App {
     // (use simulation defaults for any unspecified values)
     if ( (urlParams.theta !== undefined) && (!Number.isNaN(Number(urlParams.theta))) )  {
       URL_THT = Math.round( pMod( Number(urlParams.theta), 360 ) );
-    } else  { URL_THT =  20; }
+    } else  { URL_THT = 200; }
     if ( (urlParams.phi   !== undefined) && (!Number.isNaN(Number(urlParams.phi  ))) )  {
       URL_PHI = Math.round( Math.max( Math.min( Number(urlParams.phi), 90 ), -90 ) );
-    } else  { URL_PHI =  20; }
+    } else  { URL_PHI = -20; }
     if ( urlParams.sln   !== undefined )  {
-      URL_SLN = JSON.parse(urlParams.sln);
+      try        { URL_SLN = JSON.parse(urlParams.sln); }
+      catch (e)  { URL_SLN = 1; }
     } else  { URL_SLN =   1; }
     if ( urlParams.ast   !== undefined )  {
       URL_AST = urlParams.ast;
@@ -1128,7 +1126,12 @@ class App {
 
     // Hide masthead and control panels (everything except canvas)
     // (hide if clean=true or clean=1)
-    if ( (urlParams.clean !== undefined) && (JSON.parse(urlParams.clean) == true) )  {
+    let URL_CLN = false;
+    if (urlParams.clean !== undefined)  {
+      try        { URL_CLN = (JSON.parse(urlParams.clean) == true); }
+      catch (e)  { URL_CLN = false; }
+    }
+    if (URL_CLN)  {
       urlClean = true;
       document.getElementById('canvas-more-keys').style.display = 'block';
       document.getElementById('controls-panel').style.display   = 'none';
@@ -1166,8 +1169,9 @@ class App {
   updateURL()  {
     // Log current state parameters for possible URL-building
 
-    // URL parameters are theta and phi for celestial sphere, azimuth and altitude
-    // for star, and visibility of four labels.
+    // URL parameters: theta and phi (celestial-sphere view), sightlines (sln),
+    // asterism id (ast), and table sort key/dir. Clean mode is set via the
+    // masthead figure-only / figure+controls URL flow, not here.
     const theta = Math.round( R2D*this.S.theta );
     const phi   = Math.round( R2D*this.S.phi   );
     const sln   = +document.getElementById('sightlines').checked;
@@ -1205,32 +1209,29 @@ class App {
     this.syncControls();
     const count = (figureId === DIPPER_ID && ASTERISM_STARS.length === 7)
       ? 'seven' : String(ASTERISM_STARS.length);
-    const slines = (this.sightlinesCBox.checked) ? 'shown' : 'hidden';
     const msg =
       (prefix || '') +
       'The ' + count + ' ' + figureName + ' stars are shown at their true distances from Earth. ' +
           'Yellow stars mark where each projects onto the celestial sphere to form the asterism. ';
-    //    'Sightlines: ' + slines + '.';
-    
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => { announceLive(this.desc, msg); }, 600);
+
+    announceLive(this.srStatus, msg);
   }
 
-  announceOrientation() {
+  /** @param {boolean} [settled] - true for held keys (announce once input stops). */
+  announceOrientation(settled = false) {
     // Announce orientation (theta,phi) for celestial sphere
     const msg =
       'Celestial sphere rotated by ' + speak(Math.round(this.theta - THETA_OFFSET), 0, 'degree') +
                  ', and tilted by  ' + speak(Math.round(this.phi), 0, 'degree') + '.';
 
-    clearTimeout(this.announceOrientationTimer);
-    this.announceOrientationTimer = setTimeout(() => { announceLive(this.desc, msg); }, 600);
+    if (settled) announceSettled(this.srStatus, msg);
+    else         announceLive(   this.srStatus, msg);
   }
 
   announceSightlines()  {
+    // Clean-mode L key only (normal-mode checkbox uses native semantics).
     const slines = (this.sightlinesCBox.checked) ? 'shown' : 'hidden';
-    
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => { announceLive(this.desc, 'Sightlines: ' + slines); }, 600);
+    announceLive(this.srStatus, 'Sightlines: ' + slines + '.');
   }
 
   reset() {
@@ -1260,8 +1261,9 @@ class App {
     }
 
     // DualControls own horizontal / vertical slider + number sync and
-    // single-axis live announcements. Canvas paths still use #diagramDesc.
-    sightlinesCBox.addEventListener('change', () => { this.announceSightlines(); this.render(); });
+    // single-axis live announcements. Canvas paths use #sr-status.
+    // Sightlines checkbox: silent in normal mode (native semantics); clean L announces.
+    sightlinesCBox.addEventListener('change', () => { this.render(); });
 
     this.canvas.addEventListener('pointerdown',   (ev) => this.onPointerDown(ev));
     this.canvas.addEventListener('pointermove',   (ev) => this.onPointerMove(ev));
@@ -1314,15 +1316,9 @@ class App {
     if (moved) {
       this.setView(Math.round(this.theta), Math.round(this.phi));
       this.syncControls();
-    //this.syncControls();
       this.render();
-    }
-    // Clear cascade of repeated keyboard-driven announcement calls with a
-    // debounce mechanism
-    //clearTimeout(this.announceOrientationTimer);
-    //this.announceOrientationTimer = setTimeout(() => {
       this.announceOrientation();
-    //}, 600);
+    }
   }
 
   onCanvasKey(ev) {
@@ -1330,6 +1326,7 @@ class App {
     let dTheta = 0;
     let dPhi   = 0;
     switch (ev.key) {
+      // Signs reverse AltAz: view is a patch on the back side of the sphere.
       case 'ArrowLeft':  case 'a': case 'A':  dTheta = -step;     break;
       case 'ArrowRight': case 'd': case 'D':  dTheta =  step;     break;
       case 'ArrowUp':    case 'w': case 'W':  dPhi   =  step;     break;
@@ -1339,31 +1336,24 @@ class App {
       case 'Home':   dTheta = THETA_MIN - Math.round(this.theta); break;
       case 'End':    dTheta = THETA_MAX - Math.round(this.theta); break;
       // If control panels are hidden, enable keyboard controls to reset simulation or show/hide sightlines
-      case 'r' : case 'R': if (urlClean) { this.reset(); break; }
+      case 'r' : case 'R': if (urlClean) { this.reset(); return; }
       case 'l' : case 'L': if (urlClean) {
-        this.sightlinesCBox.checked = !this.sightlinesCBox.checked; this.announceSightlines(); this.render(); break;
+        this.sightlinesCBox.checked = !this.sightlinesCBox.checked;
+        this.announceSightlines();
+        this.render();
+        return;
       }
       default: return;
     }
-    if ( ( ev.key !== 'r' ) && ( ev.key !== 'R' ) &&
-         ( ev.key !== 'l' ) && ( ev.key !== 'L' ) )  { 
-      ev.preventDefault();
-      this.keyed = true;
-      this.setView(Math.round(this.theta) + dTheta, Math.round(this.phi) + dPhi);
-      this.syncControls();
-      this.render();
-    }
+    ev.preventDefault();
+    this.setView(Math.round(this.theta) + dTheta, Math.round(this.phi) + dPhi);
+    this.syncControls();
+    this.render();
+    this.announceOrientation(true);
   }
 
   onCanvasKeyUp() {
-    if (!this.keyed) return;
-    this.keyed = false;
-    // Clear cascade of repeated keyboard-driven announcement calls with a
-    // debounce mechanism
-    //clearTimeout(this.announceOrientationTimer);
-    //this.announceOrientationTimer = setTimeout(() => {
-      this.announceOrientation();
-    //}, 600);
+    // Orientation speech settles via announceSettled on keydown repeats.
   }
 }
 
