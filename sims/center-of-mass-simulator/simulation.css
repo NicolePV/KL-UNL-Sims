@@ -259,7 +259,7 @@
    --------------------------------------------------------------------------- */
 
 /* The grid is a light scale backdrop and is deliberately kept at the source
-   colour. When the user asks for more contrast, darken it anyway. */
+   color. When the user asks for more contrast, darken it anyway. */
 @media (prefers-contrast: more) {
   :root {
     --com-grid:      #949494;

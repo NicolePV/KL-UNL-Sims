@@ -51,18 +51,14 @@
 
 <body id="body">
   <a href="#helpBtn-mh" class="sr-only sr-only-focusable" id="skip-to-help">Skip to Help</a>
+  <main id="main-content">
   <div class="app-shell com-shell">
     <div class="app-shell__backdrop" aria-hidden="true"></div>
 
     <!-- Title + Reset / Help / About / Feedback all come from the shared masthead component. -->
     <kl-unl-masthead sim-id="centerofmass" json-url="../foundation/js/kl-unl-masthead.json"></kl-unl-masthead>
 
-    <!-- Single polite live region. Announces committed changes only (slider
-         release / Enter in a value box / checkbox toggle / Reset), never on
-         every drag tick. -->
-    <p id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-
-    <main id="main-content" class="app-layout com-layout">
+    <div class="app-layout com-layout">
 
       <!-- ===================== DIAGRAM ===================== -->
       <section class="panel stage-panel" aria-labelledby="hdgDiagram">
@@ -74,21 +70,20 @@
         </h2>
 
         <div class="panel__canvas-wrap">
-          <!-- The stage is one composite image for assistive technology: the
-               role="img" container hides the decorative pieces inside it and
-               is described by #canvasDesc, which simulation.js rewrites from
-               the same render() that draws the picture. -->
-          <div class="stage" id="stage" role="img"
-               aria-label="Two objects on a scaled grid with their center of mass marked between them"
-               aria-describedby="canvasDesc grid-instructions">
+          <!-- Layout wrapper only; the focusable canvas carries role="img"
+               and the state aria-label. Overlay art is aria-hidden. -->
+          <div class="stage" id="stage">
 
             <!-- Code-drawn art only (the grid and the arrows) -->
-            <canvas id="simCanvas" class="stage-canvas" tabindex="0" aria-hidden="true"></canvas>
+            <canvas id="simCanvas" class="stage-canvas" tabindex="0"
+                    role="img"
+                    aria-label="Two objects on a scaled grid with their center of mass marked between them"
+                    aria-describedby="grid-instructions"></canvas>
 
             <!-- Legacy assets stored in images, plus the MathJax-typeset
             labels. Positioned in percentages of the stage box so everything
             scales with the canvas. -->
-            <div class="stage-overlay">
+            <div class="stage-overlay" aria-hidden="true">
               <img  class="com-mass" id="mass1" src="images/sphere.svg" alt="">
               <img  class="com-mass" id="mass2" src="images/sphere.svg" alt="">
               <span class="stage-label stage-label--mass" id="lblM1">$$m_1$$</span>
@@ -102,19 +97,18 @@
               <span class="stage-label stage-label--r2" id="lblR2"></span>
             </div>
           </div>
-          <p id="canvasDesc" class="sr-only"></p>
         </div>
 
         
         <!-- Visible/Offscreen Instructions -->
-        <p id="grid-instructions" class="sr-only"></p>
-
-        <p class="panel__help sr-only sr-only-focusable">
+        <p id="grid-instructions" class="sr-only">
           Each grid square is one distance unit on a side, so the grid rescales
           when you change the separation. The blue arrow spans the distance from
           object 1 to the center of mass; the red arrow spans the distance from
           object 2 to the center of mass.
         </p>
+
+        <p id="sr-status" class="sr-only" aria-live="polite"></p>
       </section>
 
       <!-- ===================== CONTROLS ===================== -->
@@ -154,6 +148,12 @@
           </p>
           </div>
 
+          <!-- Live regions sit outside the DualControl mounts so they are not
+               placed in the com-rows grid. -->
+          <p id="mass1-ctl-live" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+          <p id="mass2-ctl-live" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+          <p id="sep-ctl-live"   class="sr-only" aria-live="polite" aria-atomic="true"></p>
+
           <div class="control-choice com-choice">
             <label for="fixCM">keep CM fixed</label>
             <input type="checkbox" id="fixCM" aria-describedby="fixCMHint">
@@ -183,8 +183,9 @@
         </div>
       </section>
 
-    </main>
+    </div>
   </div>
+  </main>
 
   <!-- Foundation scripts. Utilities are imported by simulation.js (ES module). -->
   <!-- Loading at the end allows Skip to Help to attach to masthead --> 
