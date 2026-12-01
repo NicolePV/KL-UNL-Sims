@@ -988,6 +988,7 @@ function moveLat(delta) {
 }
 
 canvas.addEventListener("pointerdown", function (ev) {
+  updateCanvasDesc();
   canvas.focus();
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   const p            = stageCoords(ev);

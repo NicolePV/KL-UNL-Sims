@@ -56,7 +56,7 @@ export const CELESTIAL_SPHERE_COLORS = {
   AZ_CIRC:    '#a0a0a0',  // (medium  grey)
   ALT_CIRC:   '#a0a0a0',  // (medium  grey)
   RA_ARC:     '#4b4bfe',  // (bright  blue)
-  DEC_ARC:    '#fe4b4b',  // (bright  red)
+  DEC_ARC:    '#d73a3a',  // (bright  red)  formerly #fe4b4b
   RA_CIRC:    '#a0a0a0',  // (medium  grey)
   DEC_CIRC:   '#a0a0a0',  // (medium  grey)
   MRDN_CIRC:  '#216331',  // (dark    green)
@@ -118,7 +118,7 @@ export const CELESTIAL_SPHERE_COLORS = {
   AZ_LABEL:   '#4a4080',  // (dark    blue)
   ALT_LABEL:  '#9a2230',  // (scarlet sage)
   RA_LABEL:   '#4b4bfe',  // (bright  blue)
-  DEC_LABEL:  '#fe4b4b',  // (bright  red)
+  DEC_LABEL:  '#d73a3a',  // (bright  red)  formerly #fe4b4b
 
   // Cardinal direction labels
   NESW_LINE:  '#1a1a1a',  // (dark    grey)

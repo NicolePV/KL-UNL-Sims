@@ -358,6 +358,7 @@ class App {
       this.azDual.setValue( pt.az,  { silent: true, source: 'sync' });
       this.altDual.setValue(pt.alt, { silent: true, source: 'sync' });
     }
+    this.syncStarChrome();
   }
 
   // ----------------------------------------------------------------------

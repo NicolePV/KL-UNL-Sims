@@ -525,6 +525,7 @@ const doyDual = new DualControl({
   onInput: (v) => {
     setDayOfYear(v);
     requestRender();
+    refreshCanvasNames();
   },
   onChange: (v) => {
     setDayOfYear(v);
@@ -557,7 +558,7 @@ const latDual = new DualControl({
   milestone:       (v) => (v % 30 === 0) && (Math.abs(v) !== 90),
   announceMoving:  true,
   autoAnnounce:    true,
-  onInput:         (v) => { setLatitude(v); },
+  onInput:         (v) => { setLatitude(v); refreshCanvasNames(); },
   onChange:        (v) => commitLatitude(v, true)
 });
 
@@ -1096,7 +1097,7 @@ function reset() {
   announceLive(srStatus,
     'View reset. Day ' + speak(state.dayOfYear, 0) + ' (' + monthName(state.dayOfYear) +
     '). Full Moon declination ' + speak(state.moonDec, 0, 'degree') + '. ' + 
-    + moonAltitudeMeaning() );
+    moonAltitudeMeaning() );
 }
 
 /* =========================== Interaction ================================ */
@@ -1259,4 +1260,4 @@ refreshCanvasNames();
 announceLive(srStatus,
     'Day ' + speak(state.dayOfYear, 0) + ' (' + monthName(state.dayOfYear) +
     '). Full Moon declination ' + speak(state.moonDec, 0, 'degree') + '. ' + 
-    + moonAltitudeMeaning() );
+    moonAltitudeMeaning() );

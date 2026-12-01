@@ -96,6 +96,7 @@ if ( BEGIN_NOW )  {
 INIT_THETA = pMod( tOFFS + day_0 * 360/365, 360 );
 
 let announceTimer;
+let valueTextTimer;
 let announceSphereTimer;
 let announceResetTimer;
 
@@ -940,8 +941,8 @@ function syncControls() {
 
   // Update date slider aria-valuetext if slider is visible
   if (!urlClean)  { 
-    clearTimeout(announceTimer);
-    announceTimer = setTimeout(() => {
+    clearTimeout(valueTextTimer);
+    valueTextTimer = setTimeout(() => {
       el['day-range'].setAttribute('aria-valuetext', describeScene());
     }, 600);
   }

@@ -509,7 +509,12 @@ const latDual = new DualControl({
   milestone:       (v) => (v % 30 === 0) && (Math.abs(v) !== 90),
   announceMoving:  true,
   autoAnnounce:    true,
-  onInput:         (v) => { setLatitude(v); },
+  onInput:         (v) => {
+    setLatitude(v);
+    if (document.activeElement !== el.viewProxy) {
+        el.canvasDesc.textContent = describeSphere();
+    }
+  },
   onChange:        (v) => commitLatitude(v, true)
 });
 
@@ -940,6 +945,12 @@ el.viewProxy.addEventListener('keydown', (evt) => {
   }
 });
 
+el.viewProxy.addEventListener('blur', (evt) => {
+  if (document.activeElement !== el.viewProxy) {
+      el.canvasDesc.textContent = describeSphere();
+  }
+});
+                              
 /* ---- latitude controls (via DualControl) ------------------------------- */
 
 /**
@@ -1025,6 +1036,9 @@ function resetSim() {
   render();
   el.status.textContent = '';
   el.status.textContent = 'Simulation reset. ' + describeScene();
+  if (document.activeElement !== el.viewProxy) {
+      el.canvasDesc.textContent = describeSphere();
+  }
 }
 
 document.addEventListener('sim-reset', resetSim);
@@ -1041,6 +1055,9 @@ function boot() {
   buildScene();
   klunlInitEqn();
   render();
+  if (document.activeElement !== el.viewProxy) {
+      el.canvasDesc.textContent = describeSphere();
+  }
 }
 
 loadArt().then(boot);

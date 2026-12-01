@@ -17,7 +17,8 @@ import {
 
 import {
   legToFixed, stepToPrec, speak, listLabels, pMod, hexToRGBA, VO_FIX_LGND, logAct,
-  descMoreKeys, hideMoreKeys, updateShowHideLabelButtons
+  descMoreKeys, hideMoreKeys, updateShowHideLabelButtons,
+  announceLive, announceSettled
 } from '../foundation/js/kl-unl-utils.js';
 
 import { DualControl } from '../foundation/js/kl-unl-dual-control.js';
@@ -109,7 +110,6 @@ class App {
     this.cacheDom();
     this.buildDualControls();
     this.bindEvents();
-    this.setupMathJaxTabStrip();
     this.reset();
   }
 
@@ -121,6 +121,12 @@ class App {
       this.C[name] = c;
       return c;
     };
+    // Halos increase contrast of arcs against multiple backgrounds (e.g., grey sphere shades)
+    add('raArcH',           { thickness: 5, color: CSC.AZ_ARC_BCK, alpha: 1   }, { ra: 0, dec: 0, tilt:  0   });
+    add('decArcH',          { thickness: 5, color: CSC.AZ_ARC_BCK, alpha: 1   }, { ra: 0, dec: 0, tilt: 90   });
+    this.raArcH  = this.C.raArcH;
+    this.decArcH = this.C.decArcH;
+
     add('celestialEquator', { thickness: 2, color: CSC.MRDN_CIRC,  alpha: 1   }, { ra: 0, dec: 0, tilt:  0   });
     add('meridian1',        { thickness: 1, color: CSC.MRDN2_CIRC, alpha: 0.1 }, { ra: 0, dec: 0, tilt: 90, gammaStart:  90, gammaEnd: -90 });
     add('meridian2',        { thickness: 1, color: CSC.MRDN2_CIRC, alpha: 0.1 }, { ra: 6, dec: 0, tilt: 90   });
@@ -132,7 +138,7 @@ class App {
     add('decArc',           { thickness: 3, color: CSC.DEC_ARC,    alpha: 1   }, { ra: 0, dec: 0, tilt: 90   });
     this.raArc  = this.C.raArc;
     this.decArc = this.C.decArc;
-
+    
     this.earthEquator  = new Circle(this.inner, { thickness: 1, color: CSC.MRDN_CIRC, alpha: 1 }, { ra: 0, dec: 0, tilt: 0 });
     this.inner.circles = [this.earthEquator];
 
@@ -324,12 +330,7 @@ class App {
     this.updateLabels();
     this.applyURL();
     this.render();
-
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => {
-      this.announce('Simulation reset. ' + this.viewDescription() + this.starDescription() );
-    }, 600);
-
+    this.announce('Simulation reset. ' + this.viewDescription() + this.starDescription());
   }
 
   onSphereOrientationChanged() {
@@ -365,20 +366,28 @@ class App {
     this.OBJ.star.setOrientationAbsolute();
 
     if (ra !== 0) {
-      this.C.raArc.setParameters(  { ra: 0, dec: 0, tilt:  0, gammaStart:   0, gammaEnd: 15 * ra });
-      this.C.raArc.visible = true;
+      this.C.raArcH.setParameters(  { ra: 0, dec: 0, tilt:  0, gammaStart:   0, gammaEnd: 15 * ra });
+      this.C.raArc.setParameters(   { ra: 0, dec: 0, tilt:  0, gammaStart:   0, gammaEnd: 15 * ra });
+      this.C.raArcH.visible = true;
+      this.C.raArc.visible  = true;
     } else {
-      this.C.raArc.visible = false;
+      this.C.raArcH.visible = false;
+      this.C.raArc.visible  = false;
     }
-    this.C.raCircle.setParameters( { ra,    dec: 0, tilt: 90, gammaStart: -90, gammaEnd: 90  });
+    this.C.raCircle.setParameters(  { ra,    dec: 0, tilt: 90, gammaStart: -90, gammaEnd: 90  });
     if (dec < 0) {
-      this.C.decArc.setParameters( { ra,    dec: 0, tilt: 90, gammaStart: dec, gammaEnd:  0  });
-      this.C.decArc.visible = true;
+      this.C.decArcH.setParameters( { ra,    dec: 0, tilt: 90, gammaStart: dec, gammaEnd:  0  });
+      this.C.decArc.setParameters(  { ra,    dec: 0, tilt: 90, gammaStart: dec, gammaEnd:  0  });
+      this.C.decArcH.visible = true;
+      this.C.decArc.visible  = true;
     } else if (dec > 0) {
-      this.C.decArc.setParameters( { ra,    dec: 0, tilt: 90, gammaStart:   0, gammaEnd: dec });
-      this.C.decArc.visible = true;
+      this.C.decArcH.setParameters( { ra,    dec: 0, tilt: 90, gammaStart:   0, gammaEnd: dec });
+      this.C.decArc.setParameters(  { ra,    dec: 0, tilt: 90, gammaStart:   0, gammaEnd: dec });
+      this.C.decArcH.visible = true;
+      this.C.decArc.visible  = true;
     } else {
-      this.C.decArc.visible = false;
+      this.C.decArcH.visible = false;
+      this.C.decArc.visible  = false;
     }
     this.C.decCircle.setParameters({ ra: 0, dec,    tilt: 0 });
 
@@ -485,8 +494,10 @@ class App {
 
     this.drawFeatureLabels('front', 'earth');  // within celestial sphere
     if (starFront) {
-                              drawCircleArcBack(ctx, this.decArc, { });
-      if (this.raArc.visible) drawCircleArcBack(ctx, this.raArc,  { });
+                               drawCircleArcBack(ctx, this.decArcH, { });
+                               drawCircleArcBack(ctx, this.decArc,  { });
+      if (this.raArcH.visible) drawCircleArcBack(ctx, this.raArcH,  { });
+      if (this.raArc.visible)  drawCircleArcBack(ctx, this.raArc,   { });
     }
 
     this.paintCircleBucket('front', starFront);
@@ -508,7 +519,7 @@ class App {
   paintCircleBucket(which, starFront) {
     drawCircleBucket(this.ctx, this.circles, which, {
       skip: (c, w) => {
-        const isGuide = (c === this.decArc || c === this.raArc);
+        const isGuide = (c === this.decArc || c === this.raArc || c === this.decArcH || c === this.raArcH);
         return w === 'back' && isGuide && starFront;
       },
       lineCap: 'round'
@@ -768,7 +779,7 @@ class App {
       speak(     this.S.getPhi(),         0, 'degree') +
       '. A star is shown at right ascension ' + speak(this.star.ra,  RA_PREC,  'hour') +
                              ', declination ' + speak(this.star.dec, DEC_PREC, 'degree') +
-      ', both drawn as coloured arcs. ' +
+      ', both drawn as colored arcs. ' +
       this.addLabels() + 
     //(shown.length ? 'Labels shown: ' + shown.join(', ') + '.' : 'none.') +
       ' Arrow keys rotate this view (and the Shift and Caps Lock keys increase the effect of each key).' +
@@ -790,35 +801,17 @@ class App {
     return listLabels( onLabels );
   }
   
-  announce(msg) {
-    if (this.live)  {
-    //this.live.textContent = msg;
-      this.live.textContent = '';
-      clearTimeout(this.announceTimer);
-      this.announceTimer = setTimeout(() => { this.live.textContent = msg; }, 600);
+  /** Discrete events → announceLive; held keys → announceSettled. */
+  announce(msg, settled) {
+    if (this.live) {
+      if (settled) announceSettled(this.live, msg);
+      else         announceLive(this.live, msg);
     }
-    if (this.skyDesc)  {
-    //this.skyDesc.textContent = this.describeScene();
-      clearTimeout(this.announceDescTimer);
-      this.announceDescTimer = setTimeout(() => { this.skyDesc.textContent = this.describeScene(); }, 600);
-    }
+    if (this.skyDesc) this.skyDesc.textContent = this.describeScene();
   }
 
-  /** Update MathJax readout / star-handle name without writing DualControl live regions. */
+  /** Update star-handle name without writing DualControl live regions. */
   syncStarChrome() {
-    const decSign = this.star.dec >= 0 ? '+' : '';
-    if (window.klunlShowEquation) {
-      window.klunlShowEquation(
-        ['star-eqn', '\\(\\mathrm{RA} = ' +
-         legToFixed(this.star.ra,  RA_PREC ) + '^{\\mathrm{h}}, ' +
-         '\\quad \\mathrm{dec} = ' + decSign +
-         legToFixed(this.star.dec, DEC_PREC) + '^{\\circ}\\)'],
-        ['star-eqn-sr', 'Star position: right ascension ' +
-         speak(this.star.ra,  RA_PREC,  'hour') +
-         ', declination ' +
-         speak(this.star.dec, DEC_PREC, 'degree') + '.']);
-    }
-
     if (this.starHandle && document.activeElement !== this.starHandle) {
       this.starHandle.setAttribute('aria-label',
         'Star at right ascension ' + speak(this.star.ra,  RA_PREC,  'hour') +
@@ -826,21 +819,7 @@ class App {
         '. Use the arrow keys to move it: left and right change right ascension, ' +
         'up and down change declination.');
     }
-  }
-
-  setupMathJaxTabStrip() {
-    const el = document.getElementById('star-eqn');
-    if (!el) return;
-    const strip = () => {
-      const cs = el.querySelectorAll('mjx-container[tabindex]:not([tabindex="-1"])');
-      for (const c of cs) c.setAttribute('tabindex', '-1');
-    };
-    if (window.MutationObserver) {
-      new MutationObserver(strip).observe(el, {
-        childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex']
-      });
-    }
-    strip();
+    if (this.skyDesc) { this.skyDesc.textContent = this.describeScene(); }
   }
 
   applyURL()  {
@@ -881,8 +860,9 @@ class App {
     // east arrow, and ecliptic labels if label parameter is a defined array
     // with seven elements
     // (ignore any values but 1 or 0)
-    if ( urlParams.labels !== undefined )  { 
-      URL_LBL = JSON.parse(urlParams.labels);
+    if ( urlParams.labels !== undefined )  {
+      try { URL_LBL = JSON.parse(urlParams.labels); }
+      catch (e) { URL_LBL = null; }
       if ( Array.isArray(URL_LBL) && (URL_LBL.length === 7) )  {
         if      ( URL_LBL[0] == 1 )  { this.labels.earthPoles = true;  document.getElementById('cb-earthpoles').checked = true;  }
         else if ( URL_LBL[0] == 0 )  { this.labels.earthPoles = false; document.getElementById('cb-earthpoles').checked = false; }
@@ -901,10 +881,15 @@ class App {
         this.updateLabels();
       }
     }
-    
+
     // Hide masthead and control panels (everything except canvas)
     // (hide if clean=true or clean=1)
-    if ( (urlParams.clean !== undefined) && (JSON.parse(urlParams.clean) == true) )  {
+    let URL_CLN = false;
+    if ( urlParams.clean !== undefined )  {
+      try        { URL_CLN = (JSON.parse(urlParams.clean) == true); }
+      catch (e)  { URL_CLN = false; }
+    }
+    if ( URL_CLN )  {
       urlClean = true;
       document.getElementById('canvas-more-keys').style.display = 'block';
       document.getElementById('star-panel').style.display       = 'none';
@@ -1050,23 +1035,17 @@ class App {
         ev.preventDefault();
         this.onSphereOrientationChanged();
         this.render();
-        clearTimeout(this.announceTimer);
-        this.announceTimer = setTimeout(() => {
-          this.announce(this.viewDescription());
-        }, 600);
-      } else if ( (used) &&
-           (ev.key === '1') || (ev.key === '!') ||
-           (ev.key === '2') || (ev.key === '@') ||
-           (ev.key === '3') || (ev.key === '#') ||
-           (ev.key === '4') || (ev.key === '$') ||
-           (ev.key === '5') || (ev.key === '%') ||
-           (ev.key === '6') || (ev.key === '^') ||
-           (ev.key === '7') || (ev.key === '&') )  {
+        this.announce(this.viewDescription(), true);
+      } else if ( used &&
+           ( (ev.key === '1') || (ev.key === '!') ||
+             (ev.key === '2') || (ev.key === '@') ||
+             (ev.key === '3') || (ev.key === '#') ||
+             (ev.key === '4') || (ev.key === '$') ||
+             (ev.key === '5') || (ev.key === '%') ||
+             (ev.key === '6') || (ev.key === '^') ||
+             (ev.key === '7') || (ev.key === '&') ) )  {
         this.render();
-        clearTimeout(this.announceTimer);
-        this.announceTimer = setTimeout(() => {
-          this.announce(this.addLabels());
-        }, 600);
+        this.announce(this.addLabels());
       }
     });
 
@@ -1109,23 +1088,17 @@ class App {
           ev.preventDefault();
           this.setStarLocation(ra, dec, false);
           this.render();
-          clearTimeout(this.announceTimer);
-          this.announceTimer = setTimeout(() => {
-            this.announce(this.starDescription());
-          }, 600);
-      } else if ( (used) &&
-           (ev.key === '1') || (ev.key === '!') ||
-           (ev.key === '2') || (ev.key === '@') ||
-           (ev.key === '3') || (ev.key === '#') ||
-           (ev.key === '4') || (ev.key === '$') ||
-           (ev.key === '5') || (ev.key === '%') ||
-           (ev.key === '6') || (ev.key === '^') ||
-           (ev.key === '7') || (ev.key === '&') )  {
+          this.announce(this.starDescription(), true);
+      } else if ( used &&
+           ( (ev.key === '1') || (ev.key === '!') ||
+             (ev.key === '2') || (ev.key === '@') ||
+             (ev.key === '3') || (ev.key === '#') ||
+             (ev.key === '4') || (ev.key === '$') ||
+             (ev.key === '5') || (ev.key === '%') ||
+             (ev.key === '6') || (ev.key === '^') ||
+             (ev.key === '7') || (ev.key === '&') ) )  {
         this.render();
-        clearTimeout(this.announceTimer);
-        this.announceTimer = setTimeout(() => {
-          this.announce(this.addLabels());
-        }, 600);
+        this.announce(this.addLabels());
         }
       });
     }
@@ -1154,13 +1127,14 @@ class App {
     
     // DualControls own RA/Dec slider + number sync and single-axis live announcements.
     // Canvas / star-handle paths still call announce() via #sr-status.
+    // Normal-mode checkboxes: native semantics only (no live-region announce).
 
     for (const k in this.chk) {
       this.chk[k].addEventListener('change', () => {
         this.labels[k] = this.chk[k].checked;
         this.updateLabels();
         this.render();
-        this.announce(this.chk[k].checked ? this.labelName(k) + ' labels shown.' : this.labelName(k) + ' labels hidden.');
+        if (this.skyDesc) this.skyDesc.textContent = this.describeScene();
       });
     }
     document.getElementById('showAllBtn').addEventListener('click', () => this.showAllLabels());
@@ -1172,16 +1146,9 @@ function boot() {
   if (!window.ceqApp) {
     window.ceqApp = new App();
     window.ceqApp.syncStarChrome();
-    if (window.MathJax && MathJax.startup && MathJax.startup.promise) {
-      MathJax.startup.promise.then(() => {
-        window.ceqApp.syncStarChrome();
-        if (MathJax.typesetPromise) MathJax.typesetPromise().catch((e) => console.error(e));
-      });
-    }
   }
 }
 
-window.klunlInitEqn = boot;
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', boot);
 } else {
