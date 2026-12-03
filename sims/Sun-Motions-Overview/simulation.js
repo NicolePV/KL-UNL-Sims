@@ -18,7 +18,7 @@ import {
 
 import {
   legToFixed, speak, listLabels, pMod, keyAccel,
-  announceLive, VO_FIX_LGND, logAct,
+  announceLive, announceSettled, logAct,
   descMoreKeys, hideMoreKeys
 } from '../foundation/js/kl-unl-utils.js';
 
@@ -28,8 +28,6 @@ logAct('INIT_sunmotionsoverview');
 
 // Assume vanilla URL (masthead and control panels shown)
 let urlClean = false;
-
-let announceTimer;
 
 /* ---- constants (Flash parity) ------------------------------------------ */
 
@@ -470,7 +468,7 @@ function render() {
 
 const el = {
   viewProxy:    document.getElementById('sphere-view'),
-  status:       document.getElementById('sim-status'),
+  status:       document.getElementById('sr-status'),
   canvasDesc:   document.getElementById('canvas-description'),
   step1:        document.getElementById('step-1'),
   step2:        document.getElementById('step-2'),
@@ -554,21 +552,12 @@ function syncDom() {
   el.step4.checked = flags.showCE;
   */
 
-  /* Defer scene live-region updates while the dual control is interacting. */
-  /*
-  if (!latDual.isBusy() && document.activeElement !== el.latNumber && 0) {
-    clearTimeout(announceTimer);
-    announceTimer = setTimeout(() => {
-      el.status.textContent = '';
-      el.status.textContent = describeScene();
-    }, 600);
-  }
-  */
 }
 
 function describeSphereRot() {
-  announce('Celestial sphere rotated by ' + speak(S.getViewerAzimuth(), 0, 'degree') +
-                       ', and tilted by ' + speak(S.getPhi(),           0, 'degree') + '.');
+  announceSettled(el.status,
+    'Celestial sphere rotated by ' + speak(S.getViewerAzimuth(), 0, 'degree') +
+                 ', and tilted by ' + speak(S.getPhi(),           0, 'degree') + '.');
 }
 
 function describeSphere() {
@@ -698,30 +687,22 @@ function addLabels2()  {
 
 }
 
-function announce(msg) {
-  announceLive(el.status, msg);
-}
-
 function updateLabelDescription() {
-  // Announce state of labels
+  // Sync checkbox visuals; announce only for clean-mode number keys
+  // (normal-mode checkboxes rely on native semantics — style guide).
   el.step1.checked = flags.showPoles;
   el.step2.checked = flags.showCE;
   el.step3.checked = flags.showEquinox;
   el.step4.checked = flags.showSolstice;
 
-  // Update canvas aria-label (full state) silently
-  //this.updateLabels();
+  if (!urlClean) return;
 
-  // Send transient announcement to dedicated live region,
-  // first zeroing out content to force Chrome to read it
   let msg = addLabels();
   if ( flags.showPoles   || flags.showCE ||
        flags.showEquinox || flags.showSolstice )  {
     msg += fillSayWhere();
   }
-  el.status.textContent = '';
-  setTimeout(() => { el.status.textContent = msg; }, 50);
-
+  announceLive(el.status, msg);
 }
 
 function addLabels()  {
@@ -766,12 +747,12 @@ function applyURL()  {
   S.setLatitude( URL_LAT );
   S.setThetaAndPhi( URL_THT, URL_PHI );
 
-  // Show/hide zenith, nadir, horizon, and meridian labels if label
-  // parameter is a defined array with four elements
-  // (ignore any values but 1 or 0)
-  if ( urlParams.labels !== undefined )  { 
-    URL_LBL = JSON.parse(urlParams.labels);
-      if ( Array.isArray(URL_LBL) && (URL_LBL.length === 4) )  {
+  // Show/hide poles, celestial equator, equinox path, and solstice paths
+  // if labels is a defined array with four elements (ignore any values but 1 or 0)
+  if ( urlParams.labels !== undefined )  {
+    try { URL_LBL = JSON.parse(urlParams.labels); }
+    catch (_e) { URL_LBL = undefined; }
+    if ( Array.isArray(URL_LBL) && (URL_LBL.length === 4) )  {
       if      ( URL_LBL[0] == 1 )  { flags.showPoles    = true;  }
       else if ( URL_LBL[0] == 0 )  { flags.showPoles    = false; }
       if      ( URL_LBL[1] == 1 )  { flags.showCE       = true;  }
@@ -782,11 +763,21 @@ function applyURL()  {
       else if ( URL_LBL[3] == 0 )  { flags.showSolstice = false; }
     }
   }
+  // Keep legend checkboxes aligned with flags so updateURL reads the same state.
+  el.step1.checked = flags.showPoles;
+  el.step2.checked = flags.showCE;
+  el.step3.checked = flags.showEquinox;
+  el.step4.checked = flags.showSolstice;
   syncDom();
 
   // Hide masthead and control panels (everything except canvas)
   // (hide if clean=true or clean=1)
-  if ( (urlParams.clean !== undefined) && (JSON.parse(urlParams.clean) == true) )  {
+  let cleanFlag = false;
+  if ( urlParams.clean !== undefined )  {
+    try { cleanFlag = (JSON.parse(urlParams.clean) == true); }
+    catch (_e) { cleanFlag = false; }
+  }
+  if ( cleanFlag )  {
     urlClean = true;
     document.getElementById('canvas-more-keys').style.display = 'block';
     document.getElementById('control-panel').style.display    = 'none';
@@ -864,7 +855,8 @@ canvas.addEventListener('pointerdown', (evt) => {
     xMouse: p.x,
     yMouse: p.y,
     theta:  S.theta,
-    phi:    S.phi
+    phi:    S.phi,
+    moved:  false
   };
   try { canvas.setPointerCapture(evt.pointerId); } catch (_e) { /* ok */ }
   el.viewProxy.focus({ preventScroll: true });
@@ -874,6 +866,9 @@ canvas.addEventListener('pointerdown', (evt) => {
 canvas.addEventListener('pointermove', (evt) => {
   if (!drag || evt.pointerId !== drag.id) return;
   const p = pointerToStage(evt);
+  if (Math.hypot(p.x - drag.xMouse, p.y - drag.yMouse) > 3) {
+    drag.moved = true;
+  }
   const r = sphereR();
   setThetaAndPhi(
     R2D * (drag.theta - (p.x - drag.xMouse) / r),
@@ -884,11 +879,16 @@ canvas.addEventListener('pointermove', (evt) => {
 
 function endDrag(evt) {
   if (!drag || (evt && evt.pointerId !== drag.id)) return;
+  const didDrag = drag.moved;
   drag = null;
-  describeSphereRot();
-//announce('Celestial sphere rotated by ' + speak(S.getViewerAzimuth(), 0, 'degree') +
-//         ', and tilted by ' + speak(S.getPhi(),           0, 'degree') + '.');
-  
+  // Discrete end of drag: announce immediately (not settled)
+  if (didDrag) {
+    announceLive(el.status,
+      'Celestial sphere rotated by ' + speak(S.getViewerAzimuth(), 0, 'degree') +
+                 ', and tilted by ' + speak(S.getPhi(),           0, 'degree') + '.');
+  } else  {
+    announceLive(el.status, fillSayWhere());
+  }
   el.canvasDesc.textContent = describeSphere();
 }
 canvas.addEventListener('pointerup',     endDrag);
@@ -909,37 +909,50 @@ el.viewProxy.addEventListener('keydown', (evt) => {
     case 'PageDown':                       dAlt =    15; break;
     case 'Home':                           dAlt =  90 - S.getPhi(); break;
     case 'End':                            dAlt = -90 - S.getPhi(); break;
-    case 'r': case 'R': if (urlClean) { resetSim(); break; }
-    case '1': case '!': if (urlClean) { flags.showPoles    = !flags.showPoles;    updateLabelDescription(); break; }
-    case '2': case '@': if (urlClean) { flags.showCE       = !flags.showCE;       updateLabelDescription(); break; }
-    case '3': case '#': if (urlClean) { flags.showEquinox  = !flags.showEquinox;  updateLabelDescription(); break; }
-    case '4': case '$': if (urlClean) { flags.showSolstice = !flags.showSolstice; updateLabelDescription(); break; }
+    case 'r': case 'R':
+      if (!urlClean) { handled = false; break; }
+      resetSim();
+      evt.preventDefault();
+      return;
+    case '1': case '!':
+      if (!urlClean) { handled = false; break; }
+      flags.showPoles = !flags.showPoles;
+      updateLabelDescription();
+      break;
+    case '2': case '@':
+      if (!urlClean) { handled = false; break; }
+      flags.showCE = !flags.showCE;
+      updateLabelDescription();
+      break;
+    case '3': case '#':
+      if (!urlClean) { handled = false; break; }
+      flags.showEquinox = !flags.showEquinox;
+      updateLabelDescription();
+      break;
+    case '4': case '$':
+      if (!urlClean) { handled = false; break; }
+      flags.showSolstice = !flags.showSolstice;
+      updateLabelDescription();
+      break;
     case '+': case '=':
-      if (urlClean) {
-        latDual.setValue(latDual.getValue() + step, { announce: true, source: 'hotkey' });
-      }
+      if (!urlClean) { handled = false; break; }
+      latDual.setValue(latDual.getValue() + step, { announce: false, source: 'hotkey' });
       break;
     case '-': case '_':
-      if (urlClean) {
-        latDual.setValue(latDual.getValue() - step, { announce: true, source: 'hotkey' });
-      }
+      if (!urlClean) { handled = false; break; }
+      latDual.setValue(latDual.getValue() - step, { announce: false, source: 'hotkey' });
       break;
     default: handled = false;
   }
   if (!handled) return;
   evt.preventDefault();
 
-  if ( (dAz !== 0) || (dAlt !== 0) )  { 
+  if ( (dAz !== 0) || (dAlt !== 0) )  {
     S.setViewerAzimuth(S.getViewerAzimuth() + dAz);
     S.setPhi(S.getPhi() + dAlt);
     describeSphereRot();
-  //announce('Celestial sphere rotated by ' + speak(S.getViewerAzimuth(), 0, 'degree') +
-  //         ', and tilted by ' + speak(S.getPhi(),           0, 'degree') + '.');
-  //announce(           'Azimuth ' + speak(S.getViewerAzimuth(), 0, 'degree') +
-  //         ', viewing altitude ' + speak(S.getPhi(),           0, 'degree') + '.');
-  //el.canvasDesc.textContent = describeSphere();
   }
-  if ( ( evt.key !== 'r' ) && ( evt.key !== 'R' ) )  { 
+  if ( ( evt.key !== 'r' ) && ( evt.key !== 'R' ) )  {
     buildScene();
     render();
   }
@@ -984,9 +997,10 @@ function commitLatitude(v, doAnnounce) {
 
   if (document.activeElement !== el.viewProxy) {
     el.canvasDesc.textContent = describeSphere();
-  } else if ( urlClean )  {
-    clearTimeout(announceTimer);
-    announceTimer = setTimeout(() => { announce( msg, true ); }, 600);
+  } else if ( urlClean && msg )  {
+    // Clean-mode +/- on the view proxy: DualControl announce is off;
+    // one settled announcement on #sr-status with interpretive text.
+    announceSettled(el.status, msg);
   }
 
   return msg;
@@ -1008,24 +1022,22 @@ STEPS.forEach((step) => {
     flags[step.flag] = el[step.el].checked;
     buildScene();
     render();
-    updateLabelDescription();
-    /*
-    let msg = addLabels();
-    if ( flags.showPoles   || flags.showCE ||
-         flags.showEquinox || flags.showSolstice )  {
-      msg += fillSayWhere();
+    // Sync sibling checkboxes / canvas desc only; no live-region speech.
+    el.step1.checked = flags.showPoles;
+    el.step2.checked = flags.showCE;
+    el.step3.checked = flags.showEquinox;
+    el.step4.checked = flags.showSolstice;
+    if (document.activeElement !== el.viewProxy) {
+      el.canvasDesc.textContent = describeSphere();
     }
-    announce( msg );
-    */
-  //announce(step.label + (flags[step.flag] ? ' on.' : ' off.'));
-
   });
 });
 
 /* ---- reset / resize / boot --------------------------------------------- */
 
 function resetSim() {
-  flags.showPoles = flags.showCE = flags.showEquinox = flags.showSolstice = false;
+  flags.showPoles  = flags.showCE = flags.showEquinox = flags.showSolstice  = false;
+  el.step1.checked = el.step2.checked = el.step3.checked = el.step4.checked = false;
   S.setViewerAzimuth(INIT_VIEWER_AZIMUTH);
   S.setPhi(INIT_VIEWER_ALTITUDE);
   S.setLatitude(INIT_LATITUDE);
@@ -1034,8 +1046,7 @@ function resetSim() {
 
   buildScene();
   render();
-  el.status.textContent = '';
-  el.status.textContent = 'Simulation reset. ' + describeScene();
+  announceLive(el.status, 'Simulation reset. ' + describeScene());
   if (document.activeElement !== el.viewProxy) {
       el.canvasDesc.textContent = describeSphere();
   }

@@ -21,140 +21,142 @@
 <body>
   <a href="#helpBtn-mh" class="sr-only sr-only-focusable" id="skip-to-help">Skip to Help</a>
 
-  <div class="app-shell">
+  <main id="main-content">
+    <div class="app-shell">
 
-    <!-- Title bar + Reset / Help / About from shared masthead -->
-    <kl-unl-masthead sim-id="sunmotionsoverview"
-                     json-url="../foundation/js/kl-unl-masthead.json"></kl-unl-masthead>
+      <!-- Title bar + Reset / Help / About from shared masthead -->
+      <kl-unl-masthead sim-id="sunmotionsoverview"
+                       json-url="../foundation/js/kl-unl-masthead.json"></kl-unl-masthead>
 
-    <main class="app-layout sim-layout">
+      <div class="app-layout sim-layout">
 
-      <!-- ===== Diagram panel ===================================== -->
-      <section class="panel sim-panel sim-diagram-panel"
-               aria-labelledby="diagram-heading">
-        <h2 id="diagram-heading" class="panel__heading">Celestial Sphere
-            <button id="canvas-more-keys" aria-label="Show description of keyboard navigation options">
-            <img src="../foundation/images/klunl_gear.svg"
-            alt="Additional Keyboard Navigation" width="30"
-            height="30"></button>
-        </h2>
+        <!-- ===== Diagram panel ===================================== -->
+        <section class="panel sim-panel sim-diagram-panel"
+                 aria-labelledby="diagram-heading">
+          <h2 id="diagram-heading" class="panel__heading">Celestial Sphere
+              <button id="canvas-more-keys" aria-label="Show description of keyboard navigation options">
+              <img src="../foundation/images/klunl_gear.svg"
+              alt="Additional Keyboard Navigation" width="30"
+              height="30"></button>
+          </h2>
 
-        <div class="panel__canvas-wrap sim-canvas-wrap">
-          <div class="sim-canvas-stage">
-            <canvas id="sim-canvas" width="420" height="420"
-                    aria-hidden="true"></canvas>
-                    <!-- 
-                    role="img"
-                    aria-labelledby="diagram-heading"
-                    aria-describedby="canvas-description"
-                    aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown A D W S"
-                    -->
+          <div class="panel__canvas-wrap sim-canvas-wrap">
+            <div class="sim-canvas-stage">
+              <canvas id="sim-canvas" width="420" height="420"
+                      aria-hidden="true"></canvas>
+                      <!-- 
+                      role="img"
+                      aria-labelledby="diagram-heading"
+                      aria-describedby="canvas-description"
+                      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown A D W S"
+                      -->
 
-            <!-- Keyboard/touch proxy for the celestial sphere -->
-            <div id="sphere-view"
-                 class="sim-view-proxy"
-                 tabindex="0"
-                 role="region"
-                 aria-label="Celestial sphere interactive view"
-                 aria-describedby="sphere-instructions canvas-description"
-                 aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown A D W S"></div>
-          </div>
-        </div>
-
-        <!-- Visible/Offscreen Instructions -->
-        <p id="sphere-instructions" class="sr-only">
-          Celestial sphere surrounding horizon plane. Drag with the
-          pointer, or use the left and right arrow keys to rotate the
-          view and the up and down arrow keys to change the viewing
-          angle. Users may also use the A and D keys to rotate the
-          view left and right, and the W and S keys to rotate the
-          viewing angle up and down.
-        </p>
-
-        <!-- Static description, to be read when element receives focus -->
-        <p id="canvas-description" class="sr-only"></p>
-        <!-- Live region, for reporting active changes of state (alt/az, latitude, labels) -->
-        <p id="sim-status"         class="sr-only" aria-live="polite"></p>
-      </section>
-
-      <!-- ===== Controls panel ==================================== -->
-      <section class="panel sim-panel sim-controls-panel" id="control-panel"
-               aria-labelledby="controls-heading">
-        <h2 id="controls-heading" class="panel__heading">Controls</h2>
-
-        <fieldset class="control-fieldset sim-fieldset">
-          <!-- DualControl mounts the paired latitude number box + muted slider. -->
-          <div id="latitude-dual-mount"></div>
-        </fieldset>
-
-        <fieldset class="control-fieldset sim-fieldset sim-fieldset--legend">
-          <legend class="sim-legend-heading">Legend</legend>
-
-          <div class="control-grid sim-steps">
-            <div class="control-choice">
-              <input type="checkbox" id="step-1">
-              <label for="step-1">step 1: show poles</label>
-            </div>
-            <div class="control-choice">
-              <input type="checkbox" id="step-2">
-              <label for="step-2">step 2: show celestial equator</label>
-            </div>
-            <div class="control-choice">
-              <input type="checkbox" id="step-3">
-              <label for="step-3">step 3: show equinox path</label>
-            </div>
-            <div class="control-choice">
-              <input type="checkbox" id="step-4">
-              <label for="step-4">step 4: show solstice paths</label>
+              <!-- Keyboard/touch proxy for the celestial sphere -->
+              <div id="sphere-view"
+                   class="sim-view-proxy"
+                   tabindex="0"
+                   role="region"
+                   aria-label="Celestial sphere interactive view"
+                   aria-describedby="sphere-instructions canvas-description"
+                   aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown A D W S"></div>
             </div>
           </div>
 
-          <!-- Key to the drawn paths. Color is never the only signal. -->
-          <div class="sim-key">
-            <span class="sim-key__swatch sim-key__swatch--pole"></span>
-            <span class="wide-element">celestial sphere rotational axis</span>
+          <!-- Visible/Offscreen Instructions -->
+          <p id="sphere-instructions" class="sr-only">
+            Celestial sphere surrounding horizon plane. Drag with the
+            pointer, or use the left and right arrow keys to rotate the
+            view and the up and down arrow keys to change the viewing
+            angle. Users may also use the A and D keys to rotate the
+            view left and right, and the W and S keys to rotate the
+            viewing angle up and down.
+          </p>
+
+          <!-- Static description, to be read when element receives focus -->
+          <p id="canvas-description" class="sr-only"></p>
+          <!-- Live region, for reporting active changes of state -->
+          <p id="sr-status" class="sr-only" aria-live="polite"></p>
+        </section>
+
+        <!-- ===== Controls panel ==================================== -->
+        <section class="panel sim-panel sim-controls-panel" id="control-panel"
+                 aria-labelledby="controls-heading">
+          <h2 id="controls-heading" class="panel__heading">Controls</h2>
+
+          <fieldset class="control-fieldset sim-fieldset">
+            <!-- DualControl mounts the paired latitude number box + muted slider. -->
+            <div id="latitude-dual-mount"></div>
+          </fieldset>
+
+          <fieldset class="control-fieldset sim-fieldset sim-fieldset--legend">
+            <legend class="sim-legend-heading">Legend</legend>
+
+            <div class="control-grid sim-steps">
+              <div class="control-choice">
+                <input type="checkbox" id="step-1">
+                <label for="step-1">step 1: show poles</label>
+              </div>
+              <div class="control-choice">
+                <input type="checkbox" id="step-2">
+                <label for="step-2">step 2: show celestial equator</label>
+              </div>
+              <div class="control-choice">
+                <input type="checkbox" id="step-3">
+                <label for="step-3">step 3: show equinox path</label>
+              </div>
+              <div class="control-choice">
+                <input type="checkbox" id="step-4">
+                <label for="step-4">step 4: show solstice paths</label>
+              </div>
+            </div>
+
+            <!-- Key to the drawn paths. Color is never the only signal. -->
+            <div class="sim-key">
+              <span class="sim-key__swatch sim-key__swatch--pole"></span>
+              <span class="wide-element">celestial sphere rotational axis</span>
+            </div>
+            <div class="sim-key">
+              <span class="sim-key__swatch sim-key__swatch--ce"></span>
+              <span class="sim-key__nm">celestial equator</span>
+              <span class="sim-key__dec">(declination 0&deg;)</span>
+            </div>
+            <div class="sim-key">
+              <span class="sim-key__swatch sim-key__swatch--sun"></span>
+              <span class="sim-key__nm" id="smrSol">summer solstice</span>
+              <span class="sim-key__dec">(declination +23.5&deg;)</span>
+            </div>
+            <div class="sim-key">
+              <span class="sim-key__swatch sim-key__swatch--none"></span>
+              <span class="sim-key__nm">equinoxes</span>
+              <span class="sim-key__dec">(declination 0&deg;)</span>
+            </div>
+            <div class="sim-key">
+              <span class="sim-key__swatch sim-key__swatch--none"></span>
+              <span class="sim-key__nm" id="wntSol">winter solstice</span>
+              <span class="sim-key__dec">(declination -23.5&deg;)</span>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="panel sim-panel" id="url-clean-panel" role="dialog"
+          aria-labelledby="urlHeading" aria-describedby="urlDesc" tabindex="-1"
+          style="display:none">
+          <h2 class="panel__heading" id="urlHeading">Keyboard Navigation</h2>
+            <p id="urlDesc">
+            Drag and use the arrow keys (or A, D, W, and S) to rotate the view,
+            amplifying the effect with the Shift or Caps Lock keys. Adjust
+            observer latitude similarly with the plus and minus keys.  Toggle
+            arc and line visibility with the 1 (poles), 2 (celestial equator), 3
+            (equinox path), and 4 (solstice path) keys. Reset the simulation
+            with R.</p>
+          <p id="sr-description-kn2" class="sr-only">Close description of keyboard
+          navigation options.</p>
+          <div class="div-closeKeyNavBtn">
+            <button id="closeKeyNavBtn" aria-describedby="sr-description-kn2">Close</button>
           </div>
-          <div class="sim-key">
-            <span class="sim-key__swatch sim-key__swatch--ce"></span>
-            <span class="sim-key__nm">celestial equator</span>
-            <span class="sim-key__dec">(declination 0&deg;)</span>
-          </div>
-          <div class="sim-key">
-            <span class="sim-key__swatch sim-key__swatch--sun"></span>
-            <span class="sim-key__nm" id="smrSol">summer solstice</span>
-            <span class="sim-key__dec">(declination +23.5&deg;)</span>
-          </div>
-          <div class="sim-key">
-            <span class="sim-key__swatch sim-key__swatch--none"></span>
-            <span class="sim-key__nm">equinoxes</span>
-            <span class="sim-key__dec">(declination 0&deg;)</span>
-          </div>
-          <div class="sim-key">
-            <span class="sim-key__swatch sim-key__swatch--none"></span>
-            <span class="sim-key__nm" id="wntSol">winter solstice</span>
-            <span class="sim-key__dec">(declination -23.5&deg;)</span>
-          </div>
-        </fieldset>
-      </section>
-          
-      <section class="panel sim-panel" id="url-clean-panel" role="dialog"
-        aria-labelledby="urlHeading" aria-describedby="urlDesc" tabindex="-1"
-        style="display:none">
-        <h2 class="panel__heading" id="urlHeading">Keyboard Navigation</h2>
-          <p id="urlDesc">
-          Drag and use the arrow keys (or A, D, W, and S) to rotate the view,
-          amplifying the effect with the Shift or Caps Lock keys. Adjust
-          observer latitude similarly with the plus and minus keys.  Toggle
-          arc and line visibility with the 1 (poles), 2 (celestial equator), 3
-          (equinox path), and 4 (solstice path) keys. Reset the simulation
-          with R.</p>
-        <p id="sr-description-kn2" class="sr-only">Close description of keyboard
-        navigation options.</p>
-        <div class="div-closeKeyNavBtn">
-          <button id="closeKeyNavBtn" aria-describedby="sr-description-kn2">Close</button>
-        </div>
-      </section>
-    </main>
-  </div>
+        </section>
+      </div>
+    </div>
+  </main>
 </body>
 </html>
