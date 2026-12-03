@@ -65,6 +65,7 @@ export const CELESTIAL_SPHERE_COLORS = {
   MRDN4_CIRC: '#ffffff',  // (white)
   CEL_EQUTR:  '#505050',  // (dark    gray)
   CEL_EQUTR2: '#ffe375',  // (bright  yellow)
+  CEL_EQUTR3: '#d0ff70',  // (medium  yellow-green)
   SUN_PATH:   '#ffffc0',  // (pale    yellow)
   
   // Line segments
@@ -100,9 +101,9 @@ export const CELESTIAL_SPHERE_COLORS = {
   SKY_2:      '#000000',  // (black)
 
   // Constellations
-  CNSTLN_1:   '#dfdfdf',  // (light   grey)
-  CNSTLN_2:   '#aecdff',  // (light   blue)
-  CNSTLN_3:   '#474747',  // (dark    grey)
+  CNSTLN_1:   '#f0fff0',  // (pale    mint-white)
+  CNSTLN_2:   '#409860',  // (muted   emerald)
+  CNSTLN_3:   '#103a1a',  // (dark    forest green)
 
   // North and south pole base markers
   POLE_MRK1:  '#222222',  // (dark    grey)

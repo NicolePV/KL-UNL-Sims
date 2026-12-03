@@ -57,19 +57,19 @@ const CENTER_X = 180, CENTER_Y = 150;
 /* ======================================================================
    The circles used by this sim (colors/tilts VERBATIM from DoAction.as)
    ====================================================================== */
-const meridian         = new Circle(S, { thickness: 2, color: CSC.MRDN3_CIRC, alpha: 1 });
-const celestialEquator = new Circle(S, { thickness: 2, color: CSC.CEL_EQUTR,  alpha: 1 });
-const sunsPath         = new Circle(S, { thickness: 2, color: CSC.SUN_PATH,   alpha: 1 });
-const ecliptic         = new Circle(S, { thickness: 2, color: CSC.ECLPTC_3,   alpha: 1 });
-
 // Add halos for contrast
 const meridianH         = new Circle(S, { thickness: 3, color: CSC.MRDN4_CIRC, alpha: 1 });
 const celestialEquatorH = new Circle(S, { thickness: 3, color: CSC.AZ_ARC_BCK, alpha: 1 });
 const sunsPathH         = new Circle(S, { thickness: 3, color: CSC.MRDN4_CIRC, alpha: 1 });
 const eclipticH         = new Circle(S, { thickness: 3, color: CSC.MRDN4_CIRC, alpha: 1 });
 
-const allCircles = [ meridianH, celestialEquatorH, sunsPathH, eclipticH, 
-                     meridian,  celestialEquator,  sunsPath,  ecliptic ];
+const meridian          = new Circle(S, { thickness: 2, color: CSC.MRDN3_CIRC, alpha: 1 });
+const celestialEquator  = new Circle(S, { thickness: 2, color: CSC.CEL_EQUTR,  alpha: 1 });
+const sunsPath          = new Circle(S, { thickness: 2, color: CSC.SUN_PATH,   alpha: 1 });
+const ecliptic          = new Circle(S, { thickness: 2, color: CSC.ECLPTC_3,   alpha: 1 });
+
+const allCircles = [ meridianH, meridian, celestialEquatorH, celestialEquator,
+                     sunsPathH, sunsPath, eclipticH,         ecliptic ];
 
 /* ======================================================================
    Sun + date  (ported from "10 CS Experimental.as" / "2 CS Getter Setter")

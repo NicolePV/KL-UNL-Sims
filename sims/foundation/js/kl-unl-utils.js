@@ -59,6 +59,98 @@ export function speak( value, prec=0, unit='' )  {
   return name;
 };
 
+export function speakDOY( nmb )  {
+  // Create screen reader text for ordinal value from cardinal number (0-400)
+  // to convey n-th day of year, such as 0th, 1st, 11th, 12th, 25th, 62nd,
+  // 100th, 114th, 365th, and 400th.
+  //
+  // Could be arbitrarily extended to larger ranges if there is a need.
+
+  if (!Number.isInteger(nmb) || nmb < 0 || nmb > 400) {
+    throw new RangeError("Regrets, input must be an integer between 0 and 400.");
+  }
+
+  // Integers ending in 11, 12, or 13 always end in "th" (e.g., 111th, 312th)
+  const last2D = nmb % 100;
+  if (11 <= last2D && last2D <= 13) { return `${nmb}th`; }
+  else  { 
+    switch (nmb % 10) {
+      case 1:  return `${nmb}st`;  // 1st, 101st, 121st, ...
+      case 2:  return `${nmb}nd`;  // 2nd,  92nd, 352nd, ...
+      case 3:  return `${nmb}rd`;  // 3rd,  23rd, 383rd, ...
+      default: return `${nmb}th`;  // 0th,   4th, 257th, ...
+    }
+  }
+};
+
+/*
+export function speakDOY( nmb )  {
+  // Writing out numbers as words taxes Braille displays with limited width 
+  // (20-40 chars), so we depreciate this in favor of brevity.
+  // 
+  // Create screen reader text for ordinal value from cardinal number (0-400)
+  // to convey n-th day of year, such as zeroth, first, eleventh, twelfth,
+  // twenty-fifth, sixty-second, one hundredth, one hundred and fourteenth,
+  // three hundred and sixty-fifth, and four hundredth.
+  //
+  // Could be arbitrarily extended to larger ranges if there is a need.
+
+  if (!Number.isInteger(nmb) || nmb < 0 || nmb > 400) {
+    throw new RangeError("Input must be an integer between 0 and 400.");
+  }
+
+  // Define spoken forms for cardinal and ordinal values
+
+  // Cardinal values for 0 - 19 by ones
+  const cardinals = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen"
+  ];
+
+  // Cardinal values for 20 - 90 by tens
+  const tensCardinals = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
+    "ninety"
+  ];
+
+  // Ordinal values for 0 - 19 by ones
+  const ordinals = [
+    "zeroth", "first", "second", "third", "fourth", "fifth", "sixth",
+    "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth",
+    "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth",
+    "nineteenth"
+  ];
+
+  // Ordinal values for 20 - 90 by tens
+  const tensOrdinals = [
+    "", "", "twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth",
+    "seventieth", "eightieth", "ninetieth"
+  ];
+
+  let rem;
+  
+  function convertUnder100(n) {
+    if (n < 20)  { return ordinals[n]; }
+    else  { 
+      const ten = Math.floor(n / 10);
+            rem = n % 10;
+      if ( rem === 0 )  { return    tensOrdinals[ten]; }
+      else              { return `${tensCardinals[ten]}-${ordinals[rem]}`; }
+    }
+  }
+
+  if (nmb < 100)   { return convertUnder100(nmb); }
+  else  { 
+    const hnd = Math.floor(nmb / 100);
+          rem = nmb % 100;
+    if (rem === 0) { return `${cardinals[hnd]} hundredth`; }
+    else           { return `${cardinals[hnd]} hundred and ${convertUnder100(rem)}`; }
+  }
+  
+};
+*/
+
 
 /* ===========================================================================
    Math functions

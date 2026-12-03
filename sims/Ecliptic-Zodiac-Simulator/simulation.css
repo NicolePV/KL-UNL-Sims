@@ -15,7 +15,7 @@
   --sim-gap-half: 0.5rem;
 }
 
-.sim-main {
+.app-layout {
   display:        flex;
   flex-direction: column;
   gap:            var(--sim-gap);
@@ -92,7 +92,7 @@
   height:         100%;
 }
 
-/* Safari does not honour aspect-ratio on some older versions; the canvas
+/* Safari does not honor aspect-ratio on some older versions; the canvas
    element's own intrinsic ratio keeps the box square there as well. */
 @supports not (aspect-ratio: 1 / 1) {
   .sim-stage { height: auto; }
@@ -101,7 +101,7 @@
 
 /* --- The year timeline ---------------------------------------------------
    A separate component layered on top of a native <input type="range">: the
-   input carries every pointer and keyboard behaviour (arrows, Page, Home,
+   input carries every pointer and keyboard behavior (arrows, Page, Home,
    End) and stays transparent, while the visible marker is the original
    YearSliderGrabber vector art from the Flash export. */
 .sim-timeline {
@@ -298,28 +298,6 @@
   width:          100%;
   min-height:     2.75rem;
   cursor:         pointer;
-}
-
-/* --- Equation block ------------------------------------------------------ */
-.sim-equation {
-  margin-bottom:  1rem;
-  padding:        0.5rem 0;
-  overflow-x:     auto;          /* wide maths scrolls itself, never the page */
-}
-
-.sim-equation__math {
-  font-size:      1.0625rem;
-}
-
-.sim-equation__key {
-  margin:         0.25rem 0 0;
-  font-size:      1rem;
-}
-
-/* MathJax output is display-only: never a tab stop. */
-.sim-equation__math mjx-container,
-.sim-equation__math svg {
-  outline:        none;
 }
 
 /* --- Responsive ----------------------------------------------------------

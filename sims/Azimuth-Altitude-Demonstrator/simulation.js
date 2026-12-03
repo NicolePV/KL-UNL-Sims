@@ -129,9 +129,9 @@ class App {
     this.altArcH.setParameters   ({ az:  0, alt: 0, tilt: 90 });
 
     // Draw guides first, and then stellar coordinates
-    this.circles = [this.meridianH, this.azArcH,   this.altArcH, 
-                    this.meridian2, this.azCircle, this.altCircle,
-                    this.meridian,  this.azArc,    this.altArc];
+    this.circles = [ this.meridian2, this.azCircle, this.altCircle,
+                     this.meridianH, this.meridian, this.azArcH,
+                     this.azArc,    this.altArcH,   this.altArc ];
 
     // Test hatching of a celestial sphere circle (checking implementation and format)
     /*

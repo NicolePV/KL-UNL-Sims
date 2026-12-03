@@ -16,9 +16,9 @@ import {
 } from '../foundation/js/kl-unl-globe.js';
 
 import {
-  pMod, speak, keyAccel, noEinNumber, hexToRGBA,
-  updateSliderProgress, announceLive, logAct,
-  descMoreKeys, hideMoreKeys, buildURL
+  pMod, speak, keyAccel, hexToRGBA,
+  announceLive, announceSettled, logAct,
+  descMoreKeys, hideMoreKeys, speakDOY
 } from '../foundation/js/kl-unl-utils.js';
 
 import { CONSTELLATION_DATA } from '../foundation/js/kl-unl-zodiacal-constellations.js';
@@ -37,7 +37,7 @@ const CSC = CELESTIAL_SPHERE_COLORS;
 const INIT_EARTH_DISK_SIZE   =  35;
 const INIT_EARTH_ORBIT_SIZE  = 250;
 const INIT_ZODIAC_SIZE       = 600;
-const tOFFS                  = 130;    // offset between initial day and initial theta
+const tOFFS                  =  20;    // offset between initial day and initial theta
 let   INIT_THETA             = tOFFS;  // update to match current date if used
 let   INIT_PHI               =  30;
 const MAX_VIEWER_ALTITUDE    =  50;
@@ -49,7 +49,7 @@ const ZODIAC_BAND_HALF_ANGLE =  24;
 const OPHIUCHUS_HALF_ANGLE   =  40;    // (for Ophiuchus to fit in band, +2deg for Earth)
 
 const CONSTELLATIONS_COLOR   = CSC.CNSTLN_1;
-const ECLIPTIC_COLOR         = CSC.CEL_EQUTR;
+const ECLIPTIC_COLOR         = CSC.CEL_EQUTR3;
 const ECLIPTIC_TILT          = 23.5;
 
 const BAND_LIGHT             = CSC.CNSTLN_2;
@@ -72,6 +72,7 @@ const DAY_MAX     = 365;
 
 const LABEL_FONT  = '14px Arial, Helvetica, sans-serif';
 const LABEL_COLOR = CSC.CNSTLN_1;
+const LABEL_HALOC = CSC.HOR_BLW_2;
 
 const CANVAS_SIZE = 620;
 const ORIGIN_X    = CANVAS_SIZE / 2;
@@ -93,12 +94,9 @@ if ( BEGIN_NOW )  {
   day_0 = Math.min( Math.max( day_0, 0 ), 365 );
   document.getElementById('day-range').value = day_0;
 }
-INIT_THETA = pMod( tOFFS + day_0 * 360/365, 360 );
+INIT_THETA = pMod( tOFFS - day_0 * 360/365, 360 );
 
-let announceTimer;
 let valueTextTimer;
-let announceSphereTimer;
-let announceResetTimer;
 
 /* ---------------------------------------------------------------------------
    2. ZodiacViewer -- the simulation itself
@@ -161,7 +159,7 @@ class ZodiacViewer {
       { alt: ZODIAC_BAND_HALF_ANGLE, az: 0, tilt: 0 });
     this.bandCircle.visible = false;
 
-    this.ecliptic = new Circle(sphere, { thickness: 1, color: ECLIPTIC_COLOR, alpha: 1 },
+    this.ecliptic = new Circle(sphere, { thickness: 1.5, color: ECLIPTIC_COLOR, alpha: 1 },
       { dec: 0, ra: 0, tilt: ECLIPTIC_TILT });
 
     sphere.setSize(INIT_ZODIAC_SIZE);
@@ -632,7 +630,7 @@ function bandGradient(ctx, spec, half) {
 function strokePolylines(ctx, polys, color) {
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth   = 1;
+  ctx.lineWidth   = 1.5;
   ctx.beginPath();
   for (const poly of polys) {
     if (poly.pts.length < 2) continue;
@@ -645,8 +643,11 @@ function strokePolylines(ctx, polys, color) {
 
 function drawLabels(ctx, objects) {
   ctx.save();
+  ctx.miterLimit   = 2;  // safety guard for extreme glyph vector joints ("2" spikes)
+  ctx.lineJoin     = 'round';
   ctx.font         = LABEL_FONT;
   ctx.fillStyle    = LABEL_COLOR;
+  ctx.strokeStyle  = LABEL_HALOC;
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
   for (const obj of objects) {
@@ -661,7 +662,9 @@ function drawLabels(ctx, objects) {
       ctx.rotate(obj.innerRotation);
       // Text field origin offset (see texts/47.txt placement: -67, -8.4 for a
       // 136 x 20 centered field).
-      ctx.fillText(obj.text, 1, 2.5);
+      ctx.lineWidth = 3;
+      ctx.strokeText(obj.text, 1, 2.5);
+      ctx.fillText(  obj.text, 1, 2.5);  // note fillText ignores lineWidth
     }
     ctx.restore();
   }
@@ -769,7 +772,9 @@ function render(ctx, viewer) {
   strokeCirclePaths(ctx, viewer.ecliptic.front, {
     color: viewer.ecliptic.color, thick: viewer.ecliptic.thick, alpha: viewer.ecliptic.alpha
   });
-  drawLabels(ctx, buckets.fS);
+  // Shift front labels to lie in front of frontSurface for better contrast,
+  // keeping asterism dimming as visual indicator of frontal position
+//drawLabels(ctx, buckets.fS);
   strokePolylines(ctx, constellations.front, CONSTELLATIONS_COLOR);
   
   // Ophiuchus on the near side: clip to the front band so the overhang does
@@ -793,6 +798,8 @@ function render(ctx, viewer) {
     if (images.hazeFront) ctx.drawImage(images.hazeFront, -half, -half, size, size);
     ctx.restore();
   }
+  // Shifted front label command
+  drawLabels(ctx, buckets.fS);
 
   ctx.restore();
 }
@@ -834,7 +841,10 @@ function cacheElements() {
 const DAY_PREC = 0.01;
 
 // In-flight track-click day tween (cancelled by keyboard, other controls, reset).
-let dayTween = null;
+let dayTween   = null;
+
+let dayPointer = null; // { fromDay, onThumb } while pointer down on timeline
+
 
 function cancelDayTween() {
   if (!dayTween) return;
@@ -875,14 +885,21 @@ function monthLength(monthIndex) {
 
 function formatDate(day) {
   const c = calendarDate(day);
-  return `${MONTH_NAMES[c.month]} ${c.dayOfMonth}`;
+  const o = speakDOY(c.dayOfMonth);
+  return `${MONTH_NAMES[c.month]} ${o}`;
 }
 
 function dayAriaText(day) {
   const s    = snapDay(day);
 //const prec = (Math.round(s * 100) % 100 === 0) ? 0 : 2;
   const prec = 0;
-  return `Day ${speak(s, prec)} of the year, ${formatDate(s)}`;
+
+  // Speak ordinal value as number with ordinal suffix attached (e.g., 1st, 2nd)
+  if ( Math.round(s) <= 31 )  { 
+    return `${formatDate(s)}`;
+  } else  {
+    return `${formatDate(s)} (${speakDOY(Math.round(s))} day of the year)`;
+  }
 }
 
 /* --- spoken value strings (always quantity + number + unit) -------------- */
@@ -939,20 +956,20 @@ function syncControls() {
   // caret is never yanked around mid-edit.
   setFieldValue(el['day-range'], dayFieldString(day));
 
-  // Update date slider aria-valuetext if slider is visible
-  if (!urlClean)  { 
-    clearTimeout(valueTextTimer);
-    valueTextTimer = setTimeout(() => {
-      el['day-range'].setAttribute('aria-valuetext', describeScene());
-    }, 600);
+  // Keep valuetext to value + unit; full interpretation goes to #sr-status
+  if (!urlClean && el['day-range'] && !dayTween && !dayPointer) {
+    const nextText = dayAriaText(day);
+    if (el['day-range'].getAttribute('aria-valuetext') !== nextText) {
+      el['day-range'].setAttribute('aria-valuetext', dayAriaText(day));
+    }
   }
 
-//el['stage-desc'].textContent = describeScene();
+  if (el['stage-desc']) el['stage-desc'].textContent = describeScene();
   positionTimelineMarker();
 }
 
 // The text equivalent of the picture, for anyone working from audio alone.
-function describeScene() {
+function describeScene( sayDate=true ) {
   let i;
   let cnames;
 
@@ -977,29 +994,16 @@ function describeScene() {
     cnames = front[0];
   }
 
-  return [
-    `${dayAriaText(viewer.dayInput)}.`,
-    `The Sun is at right ascension ${raWords(sun.ra)}, declination ${speak(sun.dec, 0, 'degree')},`,
-    `close to ${near.text}.`,
+  let s0 = '';
+  if ( sayDate )  { s0 = `${dayAriaText(viewer.dayInput)}. `; }
+
+  return s0 + [
+    `The Sun is close to ${near.text}, at right ascension ${raWords(sun.ra)}, `,
+    `declination ${speak(sun.dec, 0, 'degree')}.`,
     front.length
       ? `The constellations on the near side of the band are ${cnames}.`
       : `No constellation labels are on the near side of the band.`
   ].join(' ');
-}
-
-function announce(message) {
-  const liveRegion = el['sr-status'];
-  
-  if (!liveRegion) return;
-
-  // Force hard flush so Chrome cannot diff-ignore a small change to the text
-  liveRegion.textContent = '';
-
-  // Debounce announcement so repeated calls don't overlap each other
-  clearTimeout(announceTimer);
-  announceTimer = setTimeout(() => {
-    liveRegion.textContent = message;
-  }, 600);
 }
 
 function requestRender() {
@@ -1012,14 +1016,17 @@ function requestRender() {
   updateURL();
 }
 
-function update({ announceText } = {}) {
+function update({ announceText, settled } = {}) {
   // Refresh every object's screen position first: the readouts and the text
   // description below are written from the same numbers the canvas draws.
   state.viewer.sortedObjects();
   syncControls();
   requestRender();
-  
-  if (announceText) announce(announceText);
+
+  if (announceText) {
+    if (settled) announceSettled(el['sr-status'], announceText);
+    else         announceLive(   el['sr-status'], announceText);
+  }
 }
 
 /* --- canvas sizing ------------------------------------------------------- */
@@ -1087,7 +1094,12 @@ function applyURL()  {
 
   // Hide masthead and control panels (everything except canvas)
   // (hide if clean=true or clean=1)
-  if ( (urlParams.clean !== undefined) && (JSON.parse(urlParams.clean) == true) )  {
+  let cleanFlag = false;
+  if (urlParams.clean !== undefined) {
+    try { cleanFlag = (JSON.parse(urlParams.clean) == true); }
+    catch (_) { cleanFlag = false; }
+  }
+  if (cleanFlag) {
     if (!urlClean)  { 
       urlClean = true;
       document.getElementById('canvas-more-keys').style.display = 'block';
@@ -1231,53 +1243,64 @@ function onStageKeyDown(event) {
   let handled  = true;
 
   switch (event.key) {
-    // MacOS+Voiceover users need an alternative to arrow keys
-    case 'ArrowLeft':  case 'A': case 'a': sphere.setViewerAzimuth(pMod(sphere.getViewerAzimuth() - step, 360)); break;
-    case 'ArrowRight': case 'D': case 'd': sphere.setViewerAzimuth(pMod(sphere.getViewerAzimuth() + step, 360)); break;
-    case 'ArrowUp':    case 'W': case 'w': sphere.setPhi(sphere.getPhi() - step); break;
-    case 'ArrowDown':  case 'S': case 's': sphere.setPhi(sphere.getPhi() + step); break;
-    case 'PageUp':                         sphere.setPhi(sphere.getPhi() - keyAccel(event, 15)); break;
-    case 'PageDown':                       sphere.setPhi(sphere.getPhi() + keyAccel(event, 15)); break;
-    case 'Home':                           sphere.setPhi(MIN_VIEWER_ALTITUDE);                   break;
-    case 'End':                            sphere.setPhi(MAX_VIEWER_ALTITUDE);                   break;
-    // If control panels are hidden, enable keyboard controls to reset simulation or change date
-    case 'r':  case 'R': if (urlClean)  { resetSim();  break; }
-    case '-':  case '_': if (urlClean)  { day -= dstp; break; }
-    case '=':  case '+': if (urlClean)  { day += dstp; break; }
-    default: handled = false;
+    // MacOS+Voiceover users need an alternative to arrow keys.
+    // Left/A = theta += (AltAz convention) via setViewerAzimuth(az - step).
+    case 'ArrowLeft':  case 'A': case 'a':
+      sphere.setViewerAzimuth(pMod(sphere.getViewerAzimuth() - step, 360)); break;
+    case 'ArrowRight': case 'D': case 'd':
+      sphere.setViewerAzimuth(pMod(sphere.getViewerAzimuth() + step, 360)); break;
+    case 'ArrowUp':    case 'W': case 'w':
+      sphere.setPhi(sphere.getPhi() - step); break;
+    case 'ArrowDown':  case 'S': case 's':
+      sphere.setPhi(sphere.getPhi() + step); break;
+    case 'PageUp':
+      sphere.setPhi(sphere.getPhi() - keyAccel(event, 15)); break;
+    case 'PageDown':
+      sphere.setPhi(sphere.getPhi() + keyAccel(event, 15)); break;
+    case 'Home':
+      sphere.setPhi(MIN_VIEWER_ALTITUDE); break;
+    case 'End':
+      sphere.setPhi(MAX_VIEWER_ALTITUDE); break;
+    // Clean mode only: reset or change date (no fall-through when panels shown)
+    case 'r': case 'R':
+      if (!urlClean) { handled = false; break; }
+      resetSim();
+      event.preventDefault();
+      return;
+    case '-': case '_':
+      if (!urlClean) { handled = false; break; }
+      day -= dstp;
+      break;
+    case '=': case '+':
+      if (!urlClean) { handled = false; break; }
+      day += dstp;
+      break;
+    default:
+      handled = false;
   }
   if (!handled) return;
-  
-  // If control panels are hidden, change date
-  if ( (urlClean) && ( (event.key == '-') || (event.key == '_') ||
-                       (event.key == '=') || (event.key == '+') ) )  {
+
+  // Clean-mode date step
+  if (urlClean && (event.key === '-' || event.key === '_' ||
+                   event.key === '=' || event.key === '+')) {
     cancelDayTween();
-    day = pMod( day, 365 );
+    day = pMod(day, 365);
     state.viewer.setDayOfYear(snapDay(day));
-    update({ announceText: describeScene() });
-    
-  } else if ( (event.key !== 'r') && (event.key !== 'R') )  {
-    
+    update({ announceText: describeScene(), settled: true });
+  } else {
     update();
     announceCSphere();
-    
   }
   event.preventDefault();
 }
 
-function announceCSphere()  {
-  // Announce new orientation of celestial sphere (aka wide zodiacal band) after
-  // rotation
-
-  clearTimeout(announceSphereTimer);
-  announceSphereTimer = setTimeout(() => {
-    let   r0 = pMod( INIT_THETA - state.viewer.sphere.getViewerAzimuth(), 360 );
-    if ( r0 > 180 ) r0 -= 360;
-    const s0 = 'Zodiacal band rotated by ' + speak ( r0, 0, 'degree' ) +
-      ' and tilted by ' + speak ( -state.viewer.sphere.getPhi(), 0, 'degree' ) + '. ';
-    document.getElementById('celestial-sphere').textContent = s0;
-  }, 600);
-
+function announceCSphere() {
+  // Interpretive orientation of the zodiacal band after rotation / tilt settle
+  let   r0 = pMod(INIT_THETA - state.viewer.sphere.getViewerAzimuth(), 360);
+  if (r0 > 180) r0 -= 360;
+  const s0 = 'Zodiacal band rotated by ' + speak(r0, 0, 'degree') +
+    ' and tilted by ' + speak(-state.viewer.sphere.getPhi(), 0, 'degree') + '. ';
+  announceSettled(el['sr-status'], s0);
 }
 
 /* --- the timeline (Modified Year Slider) --------------------------------- */
@@ -1315,71 +1338,10 @@ function resetSim() {
   applyURL();
   const viewer = state.viewer;
   viewer.sphere.setThetaAndPhi(-INIT_THETA, INIT_PHI);
-  viewer.setDayOfYear( day_0 );
+  viewer.setDayOfYear(day_0);
 
-  // Let visual updates and coordinate updates finish first
   update();
-  
-  // Force hard flush of live region so Chrome cannot diff-ignore update
-  const liveRegion = el['sr-status'];
-  if (liveRegion) { liveRegion.textContent = ''; }
-
-  // Debounce reset announcement to dodge Chrome's native button chatter,
-  // bypassing announceLive wrapper so Chrome registers the reset announcement
-  // text insertion as a new, isolated DOM mutation
-  clearTimeout(announceResetTimer);
-  announceResetTimer = setTimeout(() => {
-    if (liveRegion) { liveRegion.textContent = `Simulation reset. ${describeScene()}`; }
-  }, 600);
-  
-}
-
-/* --- equation (via foundation kl-unl-mathjax.js) ------------------------- */
-
-// Redefining klunlInitEqn is the documented extension point in kl-unl-mathjax.js.
-function klunlInitEqn() {
-  klunlShowEquation(
-    ['sun-direction-eqn',
-     '\\[ a_{\\oplus} \\;=\\; -\\frac{360^{\\circ}}{365}\\,\\bigl(N + 10.8\\bigr)' +
-     ' \\qquad a_{\\odot} \\;=\\; a_{\\oplus} + 180^{\\circ} \\]'],
-    ['sun-direction-eqn-sr',
-     'The direction of the Earth from the center of the celestial sphere, ' +
-     'a sub Earth, equals minus 360 degrees divided by 365, times the ' +
-     'quantity N plus 10.8, where N is the day of the year. The direction ' +
-     'of the Sun, a sub Sun, is a sub Earth plus 180 degrees.']
-  );
-}
-window.klunlInitEqn = klunlInitEqn;
-
-// kl-unl-mathjax.js only DEFINES klunlInitEqn; each sim is responsible for calling it
-// once MathJax has finished starting up.
-function setUpEquation() {
-  if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
-    window.MathJax.startup.promise
-      .then(() => {
-        klunlInitEqn();
-        // MathJax queues typeset calls, so this one resolves after the
-        // equation above has been rendered.
-        return window.MathJax.typesetPromise();
-      })
-      .then(untabTypesetMath)
-      .catch((err) => console.error(err));
-  } else {
-    klunlInitEqn();
-  }
-}
-
-// The typeset equation is output the reader looks at, not a control. MathJax's
-// SVG output puts tabindex="0" on its container, which would put it in the Tab
-// order; take it back out. Right-click still opens the MathJax menu, and the
-// paired .sr-only description still carries the maths to screen readers.
-function untabTypesetMath() {
-  const root = document.getElementById('sun-direction-eqn');
-  if (typeof klunlDetabEquation === 'function') klunlDetabEquation(root);
-  else {
-    document.querySelectorAll('.sim-equation__math [tabindex]')
-      .forEach((node) => { node.setAttribute('tabindex', '-1'); });
-  }
+  announceLive(el['sr-status'], `Simulation reset. ${describeScene()}`);
 }
 
 /* --- start-up ------------------------------------------------------------ */
@@ -1411,8 +1373,6 @@ function wireControls() {
   const TWEEN_MIN_MS =  200;
   const TWEEN_MAX_MS = 1200;
 
-  let dayPointer = null; // { fromDay, onThumb } while a pointer is down on the timeline
-
   const prefersReducedMotion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1435,7 +1395,7 @@ function wireControls() {
       }
       dayTween = null;
       apply.day(toDay);
-      update(tween.announceOnEnd ? { announceText: describeScene() } : undefined);
+      update(tween.announceOnEnd ? { announceText: describeScene( false ) } : undefined);
     };
     tween.rafId = requestAnimationFrame(tick);
   };
@@ -1453,10 +1413,18 @@ function wireControls() {
 
   range.addEventListener('pointerdown', (event) => {
     cancelDayTween();
-    dayPointer = {
-      fromDay: snapDay(state.viewer.dayInput),
-      onThumb: Math.abs(event.clientX - dayThumbX(range)) <= THUMB_HIT_PX
-    };
+    const onThumb = Math.abs(event.clientX - dayThumbX(range)) <= THUMB_HIT_PX;
+    dayPointer    = { fromDay: snapDay(state.viewer.dayInput), onThumb };
+    if (!urlClean && !onThumb) {
+          const rect       = range.getBoundingClientRect();
+          const ratio      = rect.width > 0
+            ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+            : 0;
+          const min        = Number(range.min);
+          const max        = Number(range.max);
+          const clickedDay = snapDay(min + ratio * (max - min));
+          range.setAttribute('aria-valuetext', dayAriaText(clickedDay));
+    }
   });
   const clearDayPointer = () => { dayPointer = null; };
   range.addEventListener('pointerup',     clearDayPointer);
@@ -1495,7 +1463,7 @@ function wireControls() {
     if (range.value === '' || Number.isNaN(v)) v = min;
     v = snapDay(Math.min(max, Math.max(min, v)));
     apply.day(v);
-    update({ announceText: describeScene() });
+    update({ announceText: describeScene( false ) });
   });
 
   // Timeline step is 0.01 for pointer scrubbing (initPrecision = 2), but
@@ -1519,9 +1487,9 @@ function wireControls() {
       case 'Home':     day = min;                  break;
       case 'End':      day = max;                  break;
     }
-    day = pMod( day, 365 );
+    day = pMod(day, 365);
     apply.day(day);
-    update();
+    update({ announceText: describeScene( false ), settled: true });
   });
 
   const stage = el.stage;
@@ -1553,7 +1521,6 @@ function init() {
   resizeCanvas();
   applyURL();
   update();
-  setUpEquation();
 
   loadArt().then(() => requestRender());
 }
