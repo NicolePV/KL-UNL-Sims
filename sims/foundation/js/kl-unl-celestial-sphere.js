@@ -590,7 +590,7 @@ export class CelestialSphere {
    */
   StoMH(sp, hp) {
     const r = this.c.r;
-    let d = Math.sqrt(sp.x * sp.x + sp.y * sp.y) / r;
+    let   d = Math.sqrt(sp.x * sp.x + sp.y * sp.y) / r;
     if (d > 1) d = 1;
     const b = Math.asin(d);
     const A = Math.atan2(sp.x, -sp.y);
@@ -603,7 +603,7 @@ export class CelestialSphere {
     } else {
       const cc   = HALF_PI - this.phi;
       const ccos = Math.cos(cc), csin = Math.sin(cc);
-      const cb   = Math.cos(b), sb = Math.sin(b);
+      const cb   = Math.cos(b),  sb   = Math.sin(b);
       const ca   = cb * ccos + sb * csin * Math.cos(A);
       hp.alt     = HALF_PI - Math.acos(ca);
       hp.az      = this.theta + Math.atan2(sb * Math.sin(A), (cb - ca * ccos) / csin);
@@ -611,7 +611,26 @@ export class CelestialSphere {
     hp.az = pMod(hp.az, TWO_PI);
   }
 
-  /**
+/**
+   * Mounted-horizon spherical (radians) → screen (sphere-centered pixels).
+   * Inverse of {@link CelestialSphere#StoMH}.
+   * @param {{az:number,alt:number}} hp - Azimuth & altitude (radians).
+   * @param {{x?:number,y?:number,z?:number}} sp - Output screen point (`z` = depth).
+   * @returns {{x:number,y:number,z:number}} `sp` after mutation.
+   */
+  MHtoS(hp, sp) {
+    const c    = this.c;
+    const calt =        Math.cos(hp.alt);
+    const x    = calt * Math.cos(hp.az);
+    const y    = calt * Math.sin(hp.az);
+    const z    = Math.sin(hp.alt);
+    sp.x       = x * c.a0 + y * c.a1;
+    sp.y       = x * c.a3 + y * c.a4 + z * c.a5;
+    sp.z       = x * c.a6 + y * c.a7 + z * c.a8;
+    return sp;
+  }
+
+/**
    * Screen pixels (sphere-centered) → RA/Dec for star dragging.
    * @param {number} x - Screen x relative to center.
    * @param {number} y - Screen y relative to center.

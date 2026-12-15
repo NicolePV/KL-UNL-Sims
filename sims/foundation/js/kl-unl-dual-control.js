@@ -100,8 +100,9 @@ export class DualControl {
     this.announceMoving   = !!opts.announceMoving;
     this.movingWord       = opts.movingWord       != null ? opts.movingWord       : 'moving';
     this.autoAnnounce     = opts.autoAnnounce     !== false;
-    this.onInput          = typeof opts.onInput   === 'function' ? opts.onInput   : null;
-    this.onChange         = typeof opts.onChange  === 'function' ? opts.onChange  : null;
+    this.onInput          = typeof opts.onInput    === 'function' ? opts.onInput    : null;
+    this.onChange         = typeof opts.onChange   === 'function' ? opts.onChange   : null;
+    this.parseValue       = typeof opts.parseValue === 'function' ? opts.parseValue : null;
     this.numberRowClass   = opts.numberRowClass   || 'control-row kl-dual__number-row';
     this.sliderRowClass   = opts.sliderRowClass   || 'control-row kl-dual__slider-row';
     this.numberClass      = opts.numberClass      || 'control-row__input  kl-dual__number';
@@ -756,8 +757,12 @@ export class DualControl {
       this._syncUI({ updateNumber: true, forceNumber: true });
       return;
     }
+    /*
     const raw     = String(this.numberInput.value).trim();
     const parsed  = parseFloat(raw.replace(/,/g, ''));
+    */
+    const raw     = String(this.numberInput.value).trim();
+    const parsed  = this.parseValue ? this.parseValue(raw) : parseFloat(raw.replace(/,/g, ''));
     const invalid = !Number.isFinite(parsed);
     const clamped = !invalid && (parsed < this.min || parsed > this.max);
     const v       = this._quantize(invalid ? this._value : parsed);

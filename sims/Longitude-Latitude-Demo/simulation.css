@@ -1,0 +1,203 @@
+/* ==========================================================================
+   Longitude/Latitude Demonstrator — sim-specific styles only.
+   Trimmed against kl-unl-utils.css, kl-unl-cursors.css, kl-unl-dual-control.css.
+   ========================================================================== */
+
+:root { --sim-panel-gap: 0.6rem; }
+
+body {
+  font-family: Verdana, "DejaVu Sans", Geneva, sans-serif;
+  font-size:   1.125rem;
+  line-height: 1.45;
+}
+
+html, body {
+  max-width:  100%;
+  overflow-x: hidden;
+}
+
+/* Large globe left, compact controls right; collapses below foundation 56rem. */
+.sim-layout.app-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  gap:                   var(--sim-panel-gap);
+  align-items:           stretch;
+  padding:               0.5rem;
+}
+
+.app-layout.sim-layout > .sim-panel {
+  display:        flex;
+  flex-direction: column;
+  min-width:      0;
+}
+
+.app-layout.sim-layout > .sim-panel .panel__canvas-wrap {
+  flex:            1 1 auto;
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  min-width:       0;
+  min-height:      0;
+}
+
+.right-col {
+  display:        flex;
+  flex-direction: column;
+  gap:            0.75rem;
+  min-width:      0;
+}
+
+.panel {
+  border-radius: 0.25rem;
+  margin-bottom: 0;
+}
+
+.panel__heading { font-size: 1.15rem; }
+
+.globe-wrap {
+  position:    relative;
+  line-height: 0;
+  width:       100%;
+  max-width:   30rem;
+  padding:     0.5rem 0.75rem 0.75rem;
+  box-sizing:  border-box;
+}
+
+#globe-canvas {
+  display:      block;
+  width:        100%;
+  height:       auto;
+  margin:       0 auto;
+  touch-action: none;
+  cursor:       crosshair;
+}
+
+#globe-canvas:focus-visible {
+  outline:        0.2rem solid var(--outline-color, #005fcc);
+  outline-offset: 0.25rem;
+  border-radius:  4px;
+}
+
+/* Focusable keyboard handle sitting over the location marker on the globe. It
+   is mouse-transparent (pointer-events:none) so mouse dragging still goes to
+   the canvas, but it stays in the Tab order for keyboard users. A focus ring
+   shows on the marker. */
+.loc-handle {
+  position:       absolute;
+  width:          1.9rem;
+  height:         1.9rem;
+  margin:         0;
+  padding:        0;
+  transform:      translate(-50%, -50%);
+  background:     transparent;
+  border:         0;
+  border-radius:  50%;
+  pointer-events: none;
+}
+
+.city-callout {
+  position:       absolute;
+  display:        none;
+  transform:      translate(0.5rem, -2.25rem);
+  padding:        0.15rem 0.5rem;
+  background:     var(--background-color, #fff);
+  color:          var(--foreground-color, #1a1a1a);
+  border:         1px solid #000;
+  border-radius:  3px;
+  font-size:      1rem;
+  line-height:    1.3;
+  white-space:    nowrap;
+  pointer-events: none;
+  z-index:        5;
+}
+
+/* Inner whitespace: keep foundation .control-fieldset horizontal inset (1rem)
+   so DualControl labels share an edge with .panel__heading. */
+.control-fieldset {
+  border:  none;
+  margin:  0;
+}
+
+/* Breathing room under the Point Location heading divider (AltAz pattern). */
+#point-panel > .control-fieldset:first-of-type {
+  padding-top: 0.85rem;
+}
+
+.sim-dual-mount {
+  width:         100%;
+  margin-bottom: 0.9rem;
+}
+
+.sim-dual-mount .control-row__label {
+  text-align:  right;
+  font-weight: 600;
+}
+
+/* Decimal/sexagesimal and cities/features on one wrapping row. */
+.options-row {
+  display:         flex;
+  flex-wrap:       wrap;
+  align-items:     center;
+  gap:             0.75rem 1.5rem;
+  margin-top:      0.5rem;
+  border:          none;
+  padding-left:    1rem;
+  padding-right:   1rem;
+  padding-bottom:  0.5rem;
+  box-sizing:      border-box;
+}
+
+.format-choices,
+.display-choices {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         0.5rem 1.25rem;
+}
+
+.sim-button-row {
+  box-sizing:       border-box;
+  justify-content:  center;
+  padding:          0.5rem 1rem;
+}
+
+/* Compact add-city control: same look as .sim-button, content-width only. */
+#add-city,
+.add-city-btn {
+  flex:       0 0 auto;
+  width:      auto;
+  align-self: center;
+}
+
+/* Place form: shared column widths so name / lat / lon rows line up. */
+#def-city .control-row {
+  display:               grid;
+  grid-template-columns: 7.5rem 1fr;   /* fits "longitude:"; same for all rows */
+  align-items:           center;
+  gap:                   0.35rem 0.75rem;
+}
+
+#def-city .control-row__label {
+  text-align:  right;
+  font-weight: 600;
+}
+
+#def-city .control-row__input {
+  width:     100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+@media (max-width: 56rem) {
+  .sim-layout.app-layout {
+    grid-template-columns: 1fr;
+  }
+  .globe-wrap {
+    max-width: 24rem;
+    margin:    0 auto;
+  }
+}
+
+@media (max-width: 30rem) {
+  body { font-size: 1.0625rem; }
+  .globe-wrap { max-width: 100%; }
+}

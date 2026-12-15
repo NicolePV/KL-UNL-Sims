@@ -1,1 +1,0 @@
-shift-click to change the globe's orientation

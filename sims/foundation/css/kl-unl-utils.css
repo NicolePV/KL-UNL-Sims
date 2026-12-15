@@ -491,6 +491,42 @@ body {
   margin-bottom:    -0.25rem;
 }
 
+/* Lower-left canvas interaction mode toggle (e.g., celestial sphere to star) */
+.canvas-mode-btn {
+  position:         absolute;
+  left:             0.625rem;
+  bottom:           0.625rem;
+  z-index:          5;
+  flex:             0 0 auto;
+  min-width:        2.75rem;
+  min-height:       2.75rem;
+  padding:          0.25rem 0.55rem;
+  line-height:      1;
+  font-size:        1rem;
+  font-weight:      800;
+  letter-spacing:   0.04em;
+}
+
+.canvas-mode-btn--cs {
+  color:            #000000;
+  text-shadow:
+    -1px -1px 0 #ffffff,
+     1px -1px 0 #ffffff,
+    -1px  1px 0 #ffffff,
+     1px  1px 0 #ffffff,
+     0    0   4px #ffffff;
+}
+
+.canvas-mode-btn--pl {
+  color:            #156327;
+  text-shadow:
+    -1px -1px 0 #ffffff,
+     1px -1px 0 #ffffff,
+    -1px  1px 0 #ffffff,
+     1px  1px 0 #ffffff,
+     0    0   4px #ffffff;
+}
+
 #url-clean-panel {
   grid-column:      1 / -1;     /* appears below figure(s) on its own row rather than to right */
   width:            100%;       /* forces panel to new row when JS overrides grid */

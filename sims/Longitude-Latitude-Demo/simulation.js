@@ -1,964 +1,1822 @@
 /* =============================================================================
- * Longitude/Latitude Demonstrator  --  accessible HTML5 port
+ * Longitude/Latitude Demonstrator — accessible HTML5 port
  *
- * Behavior is a faithful port of the decompiled ActionScript (AS1) for the
- * "shoreDemo" + "CelestialSphere" engine. For THIS sim the engine is used purely
- * in the HORIZON coordinate system with a single shared orientation (theta, phi),
- * so the full 3-D engine reduces to one orthographic projection:
- *
- *     a-matrix (from theta, phi, radius R) projects a unit-sphere point P=(x,y,z):
- *        screenX = x*a0 + y*a1
- *        screenY = x*a3 + y*a4 + z*a5
- *        depth   = x*a6 + y*a7 + z*a8     (>= 0  =>  front hemisphere, visible)
- *
- * The opaque white globe disc hides the back hemisphere, so only front-facing
- * geometry (depth >= 0) is ever visible -- exactly what the original showed.
- *
- * All angle constants, the custom toFixed(), the degrees-minutes formatting, the
- * great-circle math, the drag/snapping math, and the city/IDL data are copied
- * verbatim from the AS source. See CONVERSION_NOTES.md for the mapping.
+ * Projection math: kl-unl-celestial-sphere.js (horizon system, opaque globe).
+ * Coastlines: kl-unl-earth-shores.js. DualControl for latitude / longitude.
  * ===========================================================================*/
 
-'use strict';
+import {
+  CelestialSphere, Circle, CELESTIAL_SPHERE_COLORS,
+  R2D, TWO_PI, D2R, drawOrientedLabel, drawStarSprite
+} from '../foundation/js/kl-unl-celestial-sphere.js';
 
-(function () {
+import {
+  pMod, clamp, speak, legToFixed, keyAccel, logAct, hexToRGBA,
+  announceLive, announceSettled, VO_FIX_LGND,
+  descMoreKeys, hideMoreKeys
+} from '../foundation/js/kl-unl-utils.js';
 
-  // ---- angle constants (verbatim from the AS source) -----------------------
-  const DEG2RAD = 0.017453292519943295;   // pi/180
-  const RAD2DEG = 57.29577951308232;       // 180/pi
-  const TWO_PI  = 6.283185307179586;
-  const HALF_PI = 1.5707963267948966;
-  const PI      = 3.141592653589793;
+//import { EARTH_SHORES } from '../foundation/js/kl-unl-earth-shores.js';
+//import { EARTH_SHORES } from './images/shore-data_02.js';
+//import { EARTH_SHORES } from './images/kl-unl-earth-shores.js';
+import { EARTH_SHORES }       from './images/kl-unl-earth-shores.js';  // XXX shift to foundation and adjust 2 Cel and Ecl-Zod sims
+import { EARTH_INLAND_WATER } from './images/kl-unl-earth-shores.js';
+import { IDL }                from '../foundation/js/kl-unl-earth-idl.js';
+import { DualControl  }       from '../foundation/js/kl-unl-dual-control.js';
 
-  // ---- stage / canvas geometry --------------------------------------------
-  const R   = 150;        // sphere radius in stage px (sphere.size = 300 -> r = 150)
-  const CW  = 440;        // canvas internal width  (extra margin so r=1.1 labels fit)
-  const CH  = 400;        // canvas internal height
-  const CX  = 220;        // globe center x
-  const CY  = 200;        // globe center y
+logAct('INIT_LongLat');
 
-  // ---- colors (AS decimal RGB -> CSS hex; alpha 0-100 -> 0-1) ---------------
-  const COL = {
-    shore:        '#c0c0c0',                  // 12632256
-    equator:      'rgba(71,137,48,0.7)',      // 4688176  @70
-    primeMeridian:'rgba(255,131,57,0.7)',     // 16745273 @70
-    idl:          'rgba(255,131,57,0.7)',     // 16745273 @70
-    meridian:     'rgba(80,80,80,0.1)',       // 5263440  @10
-    grayEquator:  'rgba(80,80,80,0.1)',       // 5263440  @10
-    smallCircle:  'rgba(144,144,144,0.5)',    // 9474192  @50  (lat/long circles)
-    latArc:       'rgba(75,75,254,1)',        // 4934654  @100 (thick 3)
-    longArc:      'rgba(254,75,75,1)',        // 16665419 @100 (thick 3)
-    latLabel:     '#4b4bfe',                  // latColor
-    longLabel:    '#fe4b4b',                  // longColor
-    equatorLabel: '#478930',                  // 4688176
-    featureLabel: '#ff8339',                  // 16745273
-    cityDot:      '#666666',                  // City Dot frame 1 (#666, r~3.5)
-    cityDotHi:    '#666666',                  // City Dot frame 2 (#666, grows to r~4.5)
-    cursorDot:    '#000000'                    // Cursor Dot (solid black, r~5)
-  };
+// Assume vanilla URL (masthead and control panels shown)
+let urlClean = false;
 
-  const POLY_LIMIT = 25;   // shoreDemo.polyLimit
+// When hovering over city, if clicking adjust position to exact location
+let   focusTimer;
+const syncToCity   =  true;
+let   onCity       =    -1;
+let   cityBulletin = '';
 
-  // ---- city list (verbatim from DefineSprite_130 frame 1) ------------------
-  const CITY_LIST = [
-    {name:"Buenos Aires, Argentina",lat:{deg:34,min:20,dir:"S"},lon:{deg:58,min:30,dir:"W"}},
-    {name:"Lima, Peru",lat:{deg:12,min:6,dir:"S"},lon:{deg:76,min:55,dir:"W"}},
-    {name:"Casablanca, Morocco",lat:{deg:33,min:32,dir:"N"},lon:{deg:7,min:41,dir:"W"}},
-    {name:"Monrovia, Liberia",lat:{deg:6,min:20,dir:"N"},lon:{deg:10,min:46,dir:"W"}},
-    {name:"São Paulo, Brazil",lat:{deg:23,min:34,dir:"S"},lon:{deg:46,min:38,dir:"W"}},
-    {name:"Lincoln",lat:{deg:40,min:49,dir:"W"},lon:{deg:96,min:40,dir:"W"}},
-    {name:"Baghdad, Iraq",lat:{deg:33,min:14,dir:"N"},lon:{deg:44,min:22,dir:"E"}},
-    {name:"Greenwich, England",lat:{deg:51,min:40,dir:"N"},lon:{deg:0,min:0,dir:"E"}},
-    {name:"Singapore",lat:{deg:1,min:22,dir:"N"},lon:{deg:103,min:45,dir:"E"}},
-    {name:"Havana, Cuba",lat:{deg:23,min:8,dir:"N"},lon:{deg:82,min:23,dir:"W"}},
-    {name:"Canberra, Australia",lat:{deg:35,min:18,dir:"S"},lon:{deg:149,min:8,dir:"E"}},
-    {name:"Calcutta, India",lat:{deg:22,min:32,dir:"N"},lon:{deg:88,min:22,dir:"E"}},
-    {name:"Beijing, China",lat:{deg:39,min:55,dir:"N"},lon:{deg:116,min:23,dir:"E"}},
-    {name:"Reykjavik, Iceland",lat:{deg:64,min:9,dir:"N"},lon:{deg:21,min:58,dir:"W"}},
-    {name:"Murmansk, Russia",lat:{deg:68,min:59,dir:"N"},lon:{deg:33,min:8,dir:"E"}},
-    {name:"Washington DC",lat:{deg:38,min:53,dir:"N"},lon:{deg:77,min:2,dir:"W"}},
-    {name:"Barrow, Alaska",lat:{deg:71,min:17,dir:"N"},lon:{deg:156,min:47,dir:"W"}},
-    {name:"Moscow, Russia",lat:{deg:55,min:45,dir:"N"},lon:{deg:37,min:37,dir:"E"}},
-    {name:"Cape Town, South Africa",lat:{deg:33,min:55,dir:"S"},lon:{deg:18,min:27,dir:"E"}},
-    {name:"McMurdo Station",lat:{deg:77,min:51,dir:"S"},lon:{deg:166,min:40,dir:"E"}}
-  ];
+const pntDown              = {};
+const MOUSE_CITY_RADIUS_PX =  6;  // mouse positioning to activate city name display
+const TOUCH_CITY_RADIUS_PX = 22;  // is widened for touch, as fingers are big
 
-  // International Date Line vertices (verbatim) -- lat/lon degrees.
-  const IDL = [
-    {lat:90,lon:180},{lat:75,lon:180},{lat:72,lon:-169},{lat:65.5,lon:-169},
-    {lat:64,lon:-175},{lat:50.5,lon:167},{lat:48,lon:180},{lat:2,lon:180},
-    {lat:0,lon:-179},{lat:0,lon:-165},{lat:-3,lon:-165},{lat:-3,lon:-160},
-    {lat:2,lon:-160},{lat:2,lon:-162},{lat:5,lon:-162},{lat:5,lon:-154},
-    {lat:-8,lon:-151},{lat:-12,lon:-151},{lat:-12,lon:-157},{lat:-9,lon:-157},
-    {lat:-9,lon:-178},{lat:-15,lon:-175.5},{lat:-44.75,lon:-175.5},
-    {lat:-51.5,lon:180},{lat:-90,lon:180}
-  ];
+// ---- stage / canvas geometry --------------------------------------------
+const R  = 150;        // sphere radius in stage px (sphere.size = 300 -> r = 150)
+const CW = 440;        // canvas internal width
+const CH = 400;        // canvas internal height
+const CX = 220;        // globe center x
+const CY = 200;        // globe center y
 
-  // -------------------------------------------------------------------------
-  //  Number formatting -- verbatim port of shoreDemo.toFixed (custom, not native)
-  // -------------------------------------------------------------------------
-  function toFixed(x, f) {
-    let s = "";
-    if (x < 0) { s = "-"; x = -x; }
-    let m = "";
-    if (x < 1e21) {
-      const n = Math.round(x * Math.pow(10, f));
-      if (n === 0) { m = "0"; } else { m = n.toString(); }
-      if (f > 0) {
-        let k = m.length;
-        if (k <= f) {
-          let z = "";
-          for (let i = 0; i < f + 1 - k; i++) { z += "0"; }
-          m = z + m;
-          k = f + 1;
-        }
-        const a = m.substr(0, k - f);
-        const b = m.substr(k - f);
-        m = a + "." + b;
-      }
-    } else {
-      m = x.toString();
-    }
-    return s + m;
-  }
+const INIT_THETA = 290;
+const INIT_PHI   =  25;
+const INIT_LAT   =  40.822647;  // cursor latitude  (signed, North+)
+const INIT_LON   = -96.698409;  // cursor longitude (signed, East+)
+const LAT_PREC   =   1;
+const LON_PREC   =   1;
+const VIEW_STEP  =   1;
+//const POLY_LIMIT =  25;    // shoreDemo.polyLimit
+const POLY_LIMIT = 200;    // shoreDemo.polyLimit
 
-  function mod(n, m) { return ((n % m) + m) % m; }
+const S = new CelestialSphere(150);
+S.CSC = CELESTIAL_SPHERE_COLORS;
+S.setLatitude(41);
+S.setSiderealTime(0);
 
-  // -------------------------------------------------------------------------
-  //  Orientation (a-matrix) -- verbatim port of doA, R = 150
-  // -------------------------------------------------------------------------
-  const a = {};
-  function doA(thetaRad, phiRad) {
-    const ct = Math.cos(thetaRad), st = Math.sin(thetaRad);
-    const cp = Math.cos(phiRad),   sp = Math.sin(phiRad);
-    a.a0 = -R * st;        a.a1 = R * ct;
-    a.a3 = R * ct * sp;    a.a4 = R * st * sp;    a.a5 = -R * cp;
-    a.a6 = R * ct * cp;    a.a7 = R * st * cp;    a.a8 = R * sp;
-  }
+const COL = {
+  shore:         '#555555',
+  water:         '#90d5ff',
+  equator:       'rgba(71,137,48,0.7)',
+  primeMeridian: 'rgba(255,131,57,0.7)',
+  idl:           'rgba(255,131,57,0.7)',
+  meridian:      'rgba(80,80,80,0.1)',
+  grayEquator:   'rgba(80,80,80,0.1)',
+  smallCircle:   'rgba(144,144,144,0.5)',
+  latArc:        'rgba(75,75,254,1)',
+  longArc:       'rgba(254,75,75,1)',
+  latLabel:      '#4b4bfe',
+  longLabel:     '#fe4b4b',
+  equatorLabel:  '#478930',
+  featureLabel:  '#ff8339',
+  cityDot:       '#666666',
+  cityDotHi:     '#666666',
+  cursorDot:     '#000000'
+};
 
-  // unit-sphere point from horizon {az, alt} (degrees) at radius r (parsePointInput)
-  function horizonToXYZ(azDeg, altDeg, r) {
-    const d = r * Math.cos(altDeg * DEG2RAD);
+const CITY_LIST = [
+  {name:"Buenos Aires, Argentina", lat:{deg:34,min:34.18333,dir:"S"},lon:{deg: 58,min:24.7,    dir:"W"}},
+  {name:"Lima, Peru",              lat:{deg:12,min: 3.24852,dir:"S"},lon:{deg: 76,min:56.6739, dir:"W"}},
+  {name:"Casablanca, Morocco",     lat:{deg:33,min:36.44556,dir:"N"},lon:{deg:  7,min:37.09968,dir:"W"}},
+  {name:"Monrovia, Liberia",       lat:{deg: 6,min:21.7958, dir:"N"},lon:{deg: 10,min:42.14916,dir:"W"}},
+  {name:"São Paulo, Brazil",       lat:{deg:23,min:33.54552,dir:"S"},lon:{deg: 46,min:43.95792,dir:"W"}},
+  {name:"Lincoln, Nebraska",       lat:{deg:40,min:49.35882,dir:"N"},lon:{deg: 96,min:41.90454,dir:"W"}},
+  {name:"Baghdad, Iraq",           lat:{deg:33,min:19.2096, dir:"N"},lon:{deg: 44,min:22.74522,dir:"E"}},
+  {name:"Greenwich, England",      lat:{deg:51,min:28.6404, dir:"N"},lon:{deg:  0,min: 0.02058,dir:"W"}},
+  {name:"Singapore",               lat:{deg: 1,min:20.052,  dir:"N"},lon:{deg:103,min:44.142,  dir:"E"}},
+  {name:"Havana, Cuba",            lat:{deg:23,min: 8.16444,dir:"N"},lon:{deg: 82,min:20.9529, dir:"W"}},
+  {name:"Canberra, Australia",     lat:{deg:35,min:19.08066,dir:"S"},lon:{deg:149,min: 0.55476,dir:"E"}},
+  {name:"Kolkata, India",          lat:{deg:22,min:32.75898,dir:"N"},lon:{deg: 88,min:20.87622,dir:"E"}},
+  {name:"Beijing, China",          lat:{deg:39,min:54.47112,dir:"N"},lon:{deg:116,min:26.10966,dir:"E"}},
+  {name:"Reykjavik, Iceland",      lat:{deg:64,min: 9.92232,dir:"N"},lon:{deg: 22,min: 1.22826,dir:"W"}},
+  {name:"Murmansk, Russia",        lat:{deg:68,min:59.66424,dir:"N"},lon:{deg: 33,min: 5.4384, dir:"E"}},
+  {name:"Washington DC",           lat:{deg:38,min:53.33442,dir:"N"},lon:{deg: 77,min: 1.08084,dir:"W"}},
+  {name:"Utqiaġvik, Alaska",       lat:{deg:71,min:19.38798,dir:"N"},lon:{deg:156,min:36.77976,dir:"W"}},
+  {name:"Moscow, Russia",          lat:{deg:55,min:42.10686,dir:"N"},lon:{deg: 37,min:32.69868,dir:"E"}},
+  {name:"Cape Town, South Africa", lat:{deg:33,min:56.0748, dir:"S"},lon:{deg: 18,min:28.73574,dir:"E"}},
+  {name:"McMurdo Station",         lat:{deg:77,min:50.77272,dir:"S"},lon:{deg:166,min:40.24464,dir:"E"}},
+  //
+  {name:"Mauna Kea, Hawai\u02BBi", lat:{deg:19,min:49.59156,dir:"N"},lon:{deg:155,min:28.45572,dir:"W"}},
+  {name:"Very Large Array",        lat:{deg:34,min: 4.39854,dir:"N"},lon:{deg:107,min:37.31028,dir:"W"}},
+  {name:"Antananarivo, Madagascar",lat:{deg:18,min:55.1016, dir:"S"},lon:{deg: 47,min:33.12954,dir:"E"}},
+  {name:"Quito, Ecuador",          lat:{deg: 0,min:12.87378,dir:"S"},lon:{deg: 78,min:30.1269, dir:"W"}}
+];
+
+const MAX_CUSTOM_CITIES = 10;
+const MAX_NAME_LEN      = 40;
+const customCities      = [];
+
+const DIR_WORD = { N: 'North', S: 'South', E: 'East', W: 'West' };
+
+const HELP_NORMAL =
+  'Drag or use the arrow keys to rotate the globe or move the location marker. ' +
+  'Press Enter to swap between the two. ' + VO_FIX_LGND;
+const HELP_CLEAN =
+  'Drag or use the arrow keys to rotate the globe or move the location marker. ' +
+  'Press Enter to swap between the two. ' + VO_FIX_LGND  +
+  'Change marker latitude with minus and plus as well. ' + 
+  'Show or hide cities with 1 and features with 2. '     +
+  'Reset the simulation with R. ';
+
+// ---- state --------------------------------------------------------------
+const state = {
+  thetaDeg:     INIT_THETA,
+  phiDeg:       INIT_PHI,
+  cursorAz:     lonToAz(INIT_LON),
+  cursorAlt:    INIT_LAT,
+  format:       'd',
+  showCities:   false,
+  showFeatures: false
+};
+
+let keyTarget = 'cursor';   // 'cursor' | 'view' — Enter cycles
+let hoverCity = null;
+let dragMode  = null;       // 'cursor' | 'view' | null
+let dragStart = null;
+
+// ---- DOM ----------------------------------------------------------------
+const canvas         = document.getElementById('globe-canvas');
+const modeToggleBtn  = document.getElementById('mode-toggle-btn');
+const ctx            = canvas.getContext('2d');
+const fmtDecimal     = document.getElementById('fmt-decimal');
+const fmtSex         = document.getElementById('fmt-sexagesimal');
+const showCities     = document.getElementById('show-cities');
+const addCity        = document.getElementById('add-city');
+const showFeats      = document.getElementById('show-features');
+const googleBtn      = document.getElementById('google-btn');
+const cityCallout    = document.getElementById('city-callout');
+const srStatus       = document.getElementById('sr-status');
+const globeHelp      = document.getElementById('globe-canvas-help');
+const dot            = document.getElementById('dot');
+
+const placeNameField = document.getElementById('def-city');
+const placeNameInput = document.getElementById('place-name-input');
+const placeLatInput  = document.getElementById('place-lat-input');
+const placeLonInput  = document.getElementById('place-lon-input');
+const placePreview   = document.getElementById('place-preview');
+const addPlaceBtn    = document.getElementById('add-place-btn');
+
+const DPR            = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+canvas.width         = CW * DPR;
+canvas.height        = CH * DPR;
+ctx.scale(DPR, DPR);
+
+// Set up loading of image assets
+const dotImg        = new Image();
+const citImg        = new Image();
+const citHImg       = new Image();
+const globeImg      = new Image();
+let   dotReady      = false;
+let   citReady      = false;
+let   citHReady     = false;
+let   globeImgReady = false;
+
+function loadAssets() {
+  let pending = 4;
+  const done = () => { if (--pending === 0) render(); };
+  dotImg.onload       = done; dotReady      = true; dotImg.onerror   = done;
+  citImg.onload       = done; citReady      = true; citImg.onerror   = done;
+  citHImg.onload      = done; citHReady     = true; citHImg.onerror  = done;
+  globeImg.onload     = done; globeImgReady = true; globeImg.onerror = done;
+  dotImg.src          = 'images/blackDot.svg';
+  citImg.src          = 'images/grayDot.svg';
+  citHImg.src         = 'images/redDot.svg';
+  globeImg.src        = 'images/globe-background.svg';
+}
+
+// =========================================================================
+//  Longitude <-> azimuth (AS convention)
+// =========================================================================
+function lonToAz(G)  { return pMod(-G, 360); }
+function azToLon(az) { return (az <= 180) ? -az : (360 - az); }
+
+// =========================================================================
+//  Coordinate string formatting (AS moveCursor / updateStrings)
+// =========================================================================
+function cursorStrings(azDeg, altDeg, p=1) {
+  const cp = {};
+  if      (azDeg >= 180) { cp.lonValStr = legToFixed(360 -    azDeg,   p); cp.lonDirStr = 'E'; }
+  else if (azDeg ==   0) { cp.lonValStr = legToFixed(         azDeg,   p); cp.lonDirStr = 'E'; }
+  else                   { cp.lonValStr = legToFixed(         azDeg,   p); cp.lonDirStr = 'W'; }
+  if (altDeg >= 0)       { cp.latValStr = legToFixed(         altDeg,  p); cp.latDirStr = 'N'; }
+  else                   { cp.latValStr = legToFixed(Math.abs(altDeg), p); cp.latDirStr = 'S'; }
+
+  let fdeg = Math.abs(altDeg)
+  let ideg = Math.floor(fdeg);
+  let imin = Math.round(60 * (fdeg - ideg));
+  let str  = ideg + '° ' + (imin < 10 ? '0' + imin + "' " : imin + "' ");
+  cp.latitudeDMSString = str + cp.latDirStr;
+
+  fdeg = (azDeg > 180) ? (360 - azDeg) : azDeg;
+  ideg = Math.floor(fdeg);
+  imin = Math.round(60 * (fdeg - ideg));
+  str  = ideg + '° ' + (imin < 10 ? '0' + imin + "' " : imin + "' ");
+  cp.longitudeDMSString = str + cp.lonDirStr;
+
+  return cp;
+}
+
+function displayStrings(cp) {
+  if (state.format === 'd') {
     return {
-      x: d * Math.cos(azDeg * DEG2RAD),
-      y: d * Math.sin(-azDeg * DEG2RAD),
-      z: r * Math.sin(altDeg * DEG2RAD)
+      lat: cp.latValStr + '° ' + cp.latDirStr,
+      lon: cp.lonValStr + '° ' + cp.lonDirStr
     };
   }
+  return { lat: cp.latitudeDMSString, lon: cp.longitudeDMSString };
+}
 
-  // project a world point to screen (canvas) coords + depth
-  function project(p) {
-    return {
-      x: CX + p.x * a.a0 + p.y * a.a1,
-      y: CY + p.x * a.a3 + p.y * a.a4 + p.z * a.a5,
-      depth: p.x * a.a6 + p.y * a.a7 + p.z * a.a8
-    };
+function latMeaning(lat) {
+  const a = Math.abs(lat);
+  if (a < 10) {
+    return 'On the equator, where day and night are of equal length year-round.';
   }
+  if (a >= 66.5) {
+    return lat >= 0
+      ? 'Within the Arctic Circle, where the Sun can stay above or below the horizon for more than a day.'
+      : 'Within the Antarctic Circle, where the Sun can stay above or below the horizon for more than a day.';
+  }
+  if (a >= 23.5) {
+    return lat >= 0
+      ? 'In the north temperate zone between the Tropic of Cancer and the Arctic Circle.'
+      : 'In the south temperate zone between the Tropic of Capricorn and the Antarctic Circle.';
+  }
+  return lat >= 0
+    ? 'In the tropics north of the equator, below the Tropic of Cancer.'
+    : 'In the tropics south of the equator, above the Tropic of Capricorn.';
+}
 
-  // -------------------------------------------------------------------------
-  //  Screen -> horizon (StoMH) and getMouseAltAz -- verbatim ports
-  // -------------------------------------------------------------------------
-  function StoMH(spx, spy, thetaRad, phiRad) {
-    const hp = {};
-    let d = Math.sqrt(spx * spx + spy * spy) / R;
-    if (d > 1) { d = 1; }
-    const b = Math.asin(d);
-    const A = Math.atan2(spx, -spy);
-    if (phiRad === HALF_PI) {
-      hp.alt = HALF_PI - b;
-      hp.az  = thetaRad + PI - A;
-    } else if (phiRad === -HALF_PI) {
-      hp.alt = -HALF_PI + b;
-      hp.az  = thetaRad + A;
-    } else {
-      const c  = HALF_PI - phiRad;
-      const cc = Math.cos(c), sc = Math.sin(c);
-      const cb = Math.cos(b), sb = Math.sin(b);
-      const ca = cb * cc + sb * sc * Math.cos(A);
-      hp.alt = HALF_PI - Math.acos(ca);
-      hp.az  = thetaRad + Math.atan2(sb * Math.sin(A), (cb - ca * cc) / sc);
+function lonMeaning(lon) {
+  const a = Math.abs(lon);
+  if (a < 10 || a > 170) {
+    return a < 10
+      ? 'Near the prime meridian (Greenwich).'
+      : 'Near the international date line.';
+  }
+  return lon >= 0
+    ? 'East of Greenwich, toward Asia and the Pacific.'
+    : 'West of Greenwich, toward the Atlantic and the Americas.';
+}
+
+function cursorInterp() {
+  return latMeaning(state.cursorAlt) + ' ' + lonMeaning(azToLon(state.cursorAz));
+}
+
+function cursorSpoken() {
+  let s0 = 'location marker at latitude ' +
+    speakCoord(state.cursorAlt,           LAT_PREC, 'north', 'south') +
+    ', longitude ' +
+      speakCoord(azToLon(state.cursorAz),   LON_PREC, 'east',  'west' )  + '.';
+  /*
+  if (cityCallout.style.display !== 'none') s0 +=
+    ' Highlighting ' + cityCallout.textContent + ' on globe.';
+  */
+  return s0;
+}
+
+function viewSpoken() {
+  return 'Globe rotated by ' + speak(pMod(state.thetaDeg, 360), 0, 'degree') +
+                       ' and tilted by ' +  speak(state.phiDeg, 0, 'degree') + '.';
+}
+
+function globeAriaLabel() {
+  let s = 'Earth globe with ' + cursorSpoken() + ' ';
+  s    += cursorInterp() + ' ';
+  s    += state.showFeatures
+    ? 'Equator, prime meridian, and international date line shown. '
+    : 'Reference features hidden. ';
+  s += state.showCities ? 'City markers shown. ' : 'City markers hidden. ';
+  /*
+  s += 'Arrow keys ' +
+    (keyTarget === 'cursor' ? 'shift the location marker' : 'rotate the globe') + '.';
+  */
+  
+  return s;
+}
+function refreshCanvasName() {
+  if (document.activeElement !== canvas) {
+    canvas.setAttribute('aria-label', globeAriaLabel());
+  }
+}
+
+canvas.addEventListener('blur', () => {
+  canvas.setAttribute('aria-label', globeAriaLabel());
+});
+
+// =========================================================================
+//  DualControl format helpers
+// =========================================================================
+function fmtLatValue(v) {
+  // Decimal: signed degrees (parseFloat-safe for DualControl commit).
+  // Sexagesimal: Flash-style DMS with N/S; boxes are readOnly in that mode.
+  if (state.format === 's') {
+    return displayStrings(cursorStrings(state.cursorAz, v)).lat;
+  }
+  return legToFixed(v, LAT_PREC) + '°';
+}
+function fmtLonValue(v) {
+  if (state.format === 's') {
+    return displayStrings(cursorStrings(lonToAz(v), state.cursorAlt)).lon;
+  }
+  return legToFixed(v, LON_PREC) + '°';
+}
+function speakCoord(valDeg, prec, posWord, negWord) {
+  const hemi = valDeg < 0 ? negWord : posWord;
+  if (state.format === 's') {
+    const totalMin = Math.round(Math.abs(valDeg) * 60);
+    const deg      = Math.floor(totalMin / 60);
+    const min      = totalMin % 60;
+    if ( min != 0 )  { 
+      return speak(deg, 0, 'degree')    + ' ' +
+             speak(min, 0, 'arcminute') + ' ' + hemi;
+    } else  {
+      return speak(deg, 0, 'degree')    + ' ' + hemi;
     }
-    hp.az = mod(hp.az, TWO_PI);
-    return hp;
+  }
+  return speak(Math.abs(valDeg), prec, 'degree') + ' ' + hemi;
+}
+function latAnnounce(v) {
+  return 'Latitude '  + speakCoord(v, LAT_PREC, 'north', 'south');
+}
+function lonAnnounce(v) {
+  return 'Longitude ' + speakCoord(v, LON_PREC, 'east',  'west');
+}
+
+function setFormatReadOnly(sexagesimal) {
+  latDual.readOnly = sexagesimal;
+  lonDual.readOnly = sexagesimal;
+  if (latDual.numberInput) {
+    latDual.numberInput.readOnly = sexagesimal;
+    latDual.root.classList.toggle('kl-dual--readonly', sexagesimal);
+  }
+  if (lonDual.numberInput) {
+    lonDual.numberInput.readOnly = sexagesimal;
+    lonDual.root.classList.toggle('kl-dual--readonly', sexagesimal);
+  }
+}
+
+function syncDualFromState() {
+  latDual.setValue(state.cursorAlt);
+  lonDual.setValue(azToLon(state.cursorAz));
+}
+
+const latDual = new DualControl({
+  mount:          '#lat-dual-mount',
+  id:             'lat',
+  label:          'latitude:',
+  min:            -90,
+  max:             90,
+  step:            0.1,
+  pageStep:        5,
+  value:           INIT_LAT,
+//unit:            '°',
+  minLabel:        '90&deg;&nbsp;S',
+  maxLabel:        '90&deg;&nbsp;N',
+  liveRegion:      document.getElementById('lat-dual-live'),
+  numberRowClass:  'control-row sim-dual-number kl-dual__number-row',
+  sliderRowClass:  'control-row sim-dual-slider kl-dual__slider-row',
+  numberClass:     'control-row__input  sim-dual-num   kl-dual__number',
+  sliderClass:     'control-row__slider sim-dual-range kl-dual__slider',
+  formatValue:     (v) => fmtLatValue(v),
+  formatAnnounce:  (v) => latAnnounce(v),
+  announceMoving:  true,
+  onInput: (v) => {
+    state.cursorAlt = clamp(v, -90, 90);
+    render();
+  },
+  onChange: (v) => {
+    state.cursorAlt = clamp(v, -90, 90);
+    render();
+    refreshCanvasName();
+    return latAnnounce(v) + '. ';
+  //return latAnnounce(v) + '. ' + latMeaning(v);
+  },
+  parseValue: (raw) => parseCoord(raw, 'lat')
+});
+
+const lonDual = new DualControl({
+  mount:          '#lon-dual-mount',
+  id:             'lon',
+  label:          'longitude:',
+  min:            -180,
+  max:             180,
+  step:            0.1,
+  pageStep:        10,
+  value:           INIT_LON,
+//unit:            '°',
+  minLabel:        '180&deg;&nbsp;W',
+  maxLabel:        '180&deg;&nbsp;E',
+  wrap:            true,
+  liveRegion:      document.getElementById('lon-dual-live'),
+  numberRowClass:  'control-row sim-dual-number kl-dual__number-row',
+  sliderRowClass:  'control-row sim-dual-slider kl-dual__slider-row',
+  numberClass:     'control-row__input  sim-dual-num   kl-dual__number',
+  sliderClass:     'control-row__slider sim-dual-range kl-dual__slider',
+  formatValue:     (v) => fmtLonValue(v),
+  formatAnnounce:  (v) => lonAnnounce(v),
+  announceMoving:  true,
+  onInput: (v) => {
+    state.cursorAz = lonToAz(v);
+    render();
+  },
+  onChange: (v) => {
+    state.cursorAz = lonToAz(v);
+    render();
+    refreshCanvasName();
+    return lonAnnounce(v) + '. ';
+  //return lonAnnounce(v) + '. ' + lonMeaning(v);
+  },
+  parseValue: (raw) => parseCoord(raw, 'lon')
+});
+
+
+/**
+ * Parse a latitude or longitude string in decimal or sexagesimal (DMS) form.
+ * Defaults to positive (N/E); accepts leading '-' or S/W for negative.
+ *
+ * @param  {string}        raw   User-entered text.
+ * @param  {'lat'|'lon'}   axis  Coordinate axis.
+ * @return {number}              Signed decimal degrees, or NaN if invalid.
+ */
+export function parseCoord(raw, axis) {
+  if (typeof raw !== 'string') return NaN;
+
+  // Normalize Unicode minus signs and prime/quote characters
+  let s = raw.trim()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(/[\u2032\u2018\u2019]/g, "'")
+    .replace(/[\u2033\u201C\u201D]/g, '"');
+
+  if (!s) return NaN;
+
+  const isLat  = (axis === 'lat');
+  const hemiRe = isLat ? /^[ns]$/i : /^[ew]$/i;
+  const badRe  = isLat ? /[ew]/i   : /[ns]/i;
+
+  // If d/m unit letters are used, strip 'd', 'm', and digit-attached 's'
+  // before looking for a hemisphere letter (resolves "11s" vs "S").
+  const hasDM = /\d\s*[dm](?=[\s\d'"]|$)/i.test(s);
+  if (hasDM) {
+    s = s.replace(/(\d(?:\.\d+)?)[sS](?=\s|$)/g, '$1 ');
+    s = s.replace(/(\d(?:\.\d+)?)\s*[dDmM](?=[\s\d'"]|$)/g, '$1 ');
+  } else if (!isLat) {
+    // On longitude, d/m/s are never hemispheres
+    s = s.replace(/(\d(?:\.\d+)?)\s*[dDmMsS](?=[\s\d'"]|$)/g, '$1 ');
   }
 
-  // returns {alt, az} in degrees, or null if outside the disc (getMouseAltAz)
-  function getMouseAltAz(spx, spy, thetaRad, phiRad) {
-    if (Math.sqrt(spx * spx + spy * spy) > R) { return null; }
-    const hp = StoMH(spx, spy, thetaRad, phiRad);
-    return { alt: hp.alt * RAD2DEG, az: mod(360 - hp.az * RAD2DEG, 360) };
-  }
-
-  // -------------------------------------------------------------------------
-  //  Great circles / arcs
-  //  A circle is defined by (tilt, beta, lambda, gS, gE) -> w-matrix (doW).
-  //  Combined each frame with the a-matrix to give the projected ellipse
-  //  (v0..v8). We draw only the front-facing (depth >= 0) portion within the
-  //  gamma range -- the visible result the original produced.
-  // -------------------------------------------------------------------------
-  function doW(tilt, beta, lambda) {
-    const st = Math.sin(tilt),   ct = Math.cos(tilt);
-    const sb = Math.sin(beta),   cb = Math.cos(beta);
-    const cl = Math.cos(lambda), sl = Math.sin(lambda);
-    return {
-      w0: cl * cb,        w1: -cl * sb * ct,   w2: sl * sb * st,
-      w3: cl * sb,        w4: cl * cb * ct,    w5: -sl * cb * st,
-      w7: cl * st,        w8: sl * ct
-    };
-  }
-
-  // build a circle object from az/alt/tilt/gammaStart/gammaEnd (setCircleParameters)
-  function circleFromParams(o) {
-    let tilt;
-    if (o.tilt < 0) tilt = 0;
-    else if (o.tilt > 180) tilt = PI;
-    else tilt = o.tilt * DEG2RAD;
-
-    let lambda;
-    const alt = (o.alt === undefined) ? 0 : o.alt;
-    if (alt < -90) lambda = -PI;
-    else if (alt > 90) lambda = PI;
-    else lambda = alt * DEG2RAD;
-
-    const beta = DEG2RAD * mod(-(o.az || 0), 360);
-    const gS = DEG2RAD * mod(o.gammaStart || 0, 360);
-    const gE = DEG2RAD * mod(o.gammaEnd || 0, 360);
-    return { w: doW(tilt, beta, lambda), gS: gS, gE: gE };
-  }
-
-  // build a great-circle arc between two horizon points (setArcPoints) -- for IDL
-  function circleFromArcPoints(p1, p2) {
-    const theta1 = (360 - p1.az) * DEG2RAD, phi1 = p1.alt * DEG2RAD;
-    const theta2 = (360 - p2.az) * DEG2RAD, phi2 = p2.alt * DEG2RAD;
-    const cp1 = Math.cos(phi1), sp1 = Math.sin(phi1), z1 = sp1;
-    const x1 = cp1 * Math.cos(theta1), y1 = cp1 * Math.sin(theta1);
-    const cp2 = Math.cos(phi2), sp2 = Math.sin(phi2), z2 = sp2;
-    const x2 = cp2 * Math.cos(theta2), y2 = cp2 * Math.sin(theta2);
-    const ax = y1 * z2 - y2 * z1;
-    const ay = x2 * z1 - x1 * z2;
-    const nz = x1 * y2 - x2 * y1;
-    const aN = Math.sqrt(ax * ax + ay * ay + nz * nz);
-    const lambda = 0;
-    let tilt, beta, gS, gE;
-    if (aN < 0.000001) { return null; }   // (IDL points are never coincident/antipodal)
-    tilt = Math.acos(nz / aN);
-    if (tilt === 0) {
-      beta = 0;
-      gS = mod(Math.atan2(y1, x1), TWO_PI);
-      gE = mod(Math.atan2(y2, x2), TWO_PI);
-    } else if (tilt === PI) {
-      beta = 0;
-      gS = mod(Math.atan2(-y1, x1), TWO_PI);
-      gE = mod(Math.atan2(-y2, x2), TWO_PI);
-    } else {
-      beta = Math.atan2(ax, -ay);
-      const st = Math.sin(tilt);
-      gS = mod(Math.atan2(sp1 / st, cp1 * Math.cos(theta1 - beta)), TWO_PI);
-      gE = mod(Math.atan2(sp2 / st, cp2 * Math.cos(theta2 - beta)), TWO_PI);
+  // Extract optional leading or trailing hemisphere letter
+  let hemi = null;
+  const leadHemi = s.match(/^([nsew])\s*/i);
+  if (leadHemi && hemiRe.test(leadHemi[1])) {
+    hemi = leadHemi[1].toUpperCase();
+    s    = s.slice(leadHemi[0].length);
+  } else {
+    const trailHemi = s.match(/\s*([nsew])$/i);
+    if (trailHemi && hemiRe.test(trailHemi[1])) {
+      hemi = trailHemi[1].toUpperCase();
+      s    = s.slice(0, -trailHemi[0].length);
     }
-    return { w: doW(tilt, beta, lambda), gS: gS, gE: gE };
   }
 
-  // draw the front-facing portion of a circle/arc onto ctx
-  function drawCircle(ctx, circ, color, thick) {
-    const w = circ.w;
-    // v = a-matrix combined with w-matrix (verbatim algebra, w6 == 0)
-    const v0 = a.a0 * w.w0 + a.a1 * w.w3;
-    const v1 = a.a0 * w.w1 + a.a1 * w.w4;
-    const v2 = a.a0 * w.w2 + a.a1 * w.w5;
-    const v3 = a.a3 * w.w0 + a.a4 * w.w3;
-    const v4 = a.a3 * w.w1 + a.a4 * w.w4 + a.a5 * w.w7;
-    const v5 = a.a3 * w.w2 + a.a4 * w.w5 + a.a5 * w.w8;
-    const v6 = a.a6 * w.w0 + a.a7 * w.w3;
-    const v7 = a.a6 * w.w1 + a.a7 * w.w4 + a.a8 * w.w7;
-    const v8 = a.a6 * w.w2 + a.a7 * w.w5 + a.a8 * w.w8;
+  // Reject wrong-axis hemisphere letters (e.g., 'W' in latitude)
+  if (badRe.test(s)) return NaN;
 
-    let start = circ.gS, end = circ.gE;
-    if (start === end) { start = 0; end = TWO_PI; }      // full circle
-    else if (end < start) { end += TWO_PI; }             // arc, increasing gamma
-    const arc = end - start;
-    const n = Math.max(2, Math.ceil(arc / (1.0 * DEG2RAD)));  // ~1 degree steps
-    const step = arc / n;
+  // Extract optional leading sign
+  let neg = false;
+  if (s.startsWith('-'))      { neg = true; s = s.slice(1).trim(); }
+  else if (s.startsWith('+')) {             s = s.slice(1).trim(); }
 
-    ctx.strokeStyle = color;
-    ctx.lineWidth = thick;
+  // Replace remaining DMS punctuation (°, ', ", :) with spaces and split
+  s = s.replace(/[°'":]+/g, ' ').trim();
+  if (!s) return NaN;
+
+  const parts = s.split(/\s+/);
+  if (parts.length > 3) return NaN;
+
+  // Every token must be a plain non-negative number
+  const nums = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!/^\d+(?:\.\d+)?$|^\.\d+$/.test(parts[i])) return NaN;
+    nums.push(Number(parts[i]));
+  }
+
+  const deg = nums[0];
+  const min = nums.length > 1 ? nums[1] : 0;
+  const sec = nums.length > 2 ? nums[2] : 0;
+
+  // Reject out-of-range minutes or seconds (e.g., 40 75)
+  if (min >= 60 || sec >= 60) return NaN;
+
+  let val = deg + min / 60 + sec / 3600;
+  if (neg || hemi === 'S' || hemi === 'W') {
+    val = -val;
+  }
+  return val;
+}
+
+// =========================================================================
+//  Projection helpers
+// =========================================================================
+function project(azDeg, altDeg, r) {
+  const out = {}, sp = {};
+  S.parsePointInput({ az: azDeg, alt: altDeg, r: r }, out);
+  S.WtoSz(out, sp);
+  return { x: CX + sp.x, y: CY + sp.y, depth: sp.z };
+}
+
+function getMouseAltAz(spx, spy) {
+  if (Math.sqrt(spx * spx + spy * spy) > R) return null;
+  const hp = {};
+  S.StoMH({ x: spx, y: spy }, hp);
+  return { alt: hp.alt * R2D, az: pMod(360 - hp.az * R2D, 360) };
+}
+
+function getCityXY(spx, spy) {
+  if (Math.sqrt(spx * spx + spy * spy) > R) return null;
+  if (!syncToCity || hoverCity === null) return { x: spx, y: spy };
+  const sp = {};
+  S.MHtoS({ alt:  cityAzAlt( CITY_LIST[hoverCity] ).alt * D2R,
+            az:  -cityAzAlt( CITY_LIST[hoverCity] ).az  * D2R }, sp);
+  return { x: sp.x, y: sp.y };
+}
+
+function strokeCircleFront(circ, color, thick) {
+  circ.update();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thick;
+  for (let i = 0; i < circ.front.length; i++) {
+    const p = circ.front[i];
     ctx.beginPath();
-    let pen = false;
-    for (let i = 0; i <= n; i++) {
-      const g = start + step * i;
-      const cg = Math.cos(g), sg = Math.sin(g);
-      const depth = v6 * cg + v7 * sg + v8;
-      const sx = CX + v0 * cg + v1 * sg + v2;
-      const sy = CY + v3 * cg + v4 * sg + v5;
-      if (depth >= 0) {
-        if (!pen) { ctx.moveTo(sx, sy); pen = true; }
-        else { ctx.lineTo(sx, sy); }
-      } else {
-        pen = false;
-      }
+    ctx.moveTo(CX + p.move[0], CY + p.move[1]);
+    for (let j = 0; j < p.curves.length; j++) {
+      const q = p.curves[j];
+      ctx.quadraticCurveTo(CX + q[0], CY + q[1], CX + q[2], CY + q[3]);
     }
     ctx.stroke();
   }
+}
 
-  // =========================================================================
-  //  STATE  (single source of truth)
-  // =========================================================================
-  const INITIAL = {
-    thetaDeg: 290, phiDeg: 25,     // sphere.setThetaAndPhi(290, 25)
-    cursorAz: 96.7, cursorAlt: 40.8, // shores.moveCursor({alt:40.8, az:96.7})
-    format: 'd',                   // decimal radio default
-    showCities: false,             // checkbox initialValue false
-    showFeatures: false            // checkbox initialValue false
-  };
-  const state = Object.assign({}, INITIAL);
-  let hoverCity = null;            // index of city under pointer, or null
+function drawParams(params, color, thick) {
+  const circ = new Circle(S);
+  circ.setParameters(params);
+  strokeCircleFront(circ, color, thick);
+}
 
-  // =========================================================================
-  //  DOM references
-  // =========================================================================
-  const canvas    = document.getElementById('globe-canvas');
-  const ctx       = canvas.getContext('2d');
-  const latSlider = document.getElementById('lat-slider');
-  const lonSlider = document.getElementById('lon-slider');
-  const rotSlider = document.getElementById('rot-slider');
-  const tiltSlider= document.getElementById('tilt-slider');
-  const latField  = document.getElementById('lat-input');
-  const lonField  = document.getElementById('lon-input');
-  const rotField  = document.getElementById('rot-input');
-  const tiltField = document.getElementById('tilt-input');
-  const fmtDecimal= document.getElementById('fmt-decimal');
-  const fmtSex    = document.getElementById('fmt-sexagesimal');
-  const showCities= document.getElementById('show-cities');
-  const showFeats = document.getElementById('show-features');
-  const googleBtn = document.getElementById('google-btn');
-  const cityCallout = document.getElementById('city-callout');
-  const srStatus  = document.getElementById('sr-status');
-  const globeDesc = document.getElementById('globe-desc');
+function drawArcPoints(p1, p2, color, thick) {
+  const circ = new Circle(S);
+  if (!circ.setArcPoints(p1, p2)) return;
+  strokeCircleFront(circ, color, thick);
+}
 
-  // High-DPI backing store while keeping internal coordinates at CW x CH.
-  const DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-  canvas.width  = CW * DPR;
-  canvas.height = CH * DPR;
-  ctx.scale(DPR, DPR);
+// =========================================================================
+//  RENDER
+// =========================================================================
+function render() {
+  S.setThetaAndPhi(state.thetaDeg, state.phiDeg);
 
-  // Globe background disc -- reuse the exported vector shape (globe-background.svg).
-  const globeImg = new Image();
-  let globeImgReady = false;
-  globeImg.onload = function () { globeImgReady = true; render(); };
-  globeImg.src = 'assets/globe-background.svg';
+  const az  = state.cursorAz;
+  const alt = state.cursorAlt;
+  const cp  = cursorStrings(az, alt);
+  const ds  = displayStrings(cp);
 
-  // =========================================================================
-  //  Coordinate string computation -- verbatim port of moveCursor() string math
-  // =========================================================================
-  function cursorStrings(azDeg, altDeg) {
-    const cp = {};
-    // longitude
-    if (azDeg > 180) { cp.lonValStr = toFixed(360 - azDeg, 1); cp.lonDirStr = "E"; }
-    else             { cp.lonValStr = toFixed(azDeg, 1);       cp.lonDirStr = "W"; }
-    // latitude
-    if (altDeg > 0)  { cp.latValStr = toFixed(altDeg, 1);          cp.latDirStr = "N"; }
-    else             { cp.latValStr = toFixed(Math.abs(altDeg), 1); cp.latDirStr = "S"; }
-    // latitude degrees-minutes string
-    let fdeg = Math.abs(altDeg), ideg = Math.floor(fdeg);
-    let imin = Math.floor(60 * (fdeg - ideg));
-    let str = ideg + "° " + (imin < 10 ? "0" + imin + "' " : imin + "' ");
-    cp.latitudeDMSString = str + cp.latDirStr;
-    // longitude degrees-minutes string
-    fdeg = (azDeg > 180) ? (360 - azDeg) : azDeg;
-    ideg = Math.floor(fdeg);
-    imin = Math.floor(60 * (fdeg - ideg));
-    str = ideg + "° " + (imin < 10 ? "0" + imin + "' " : imin + "' ");
-    cp.longitudeDMSString = str + cp.lonDirStr;
-    return cp;
-  }
+  ctx.clearRect(0, 0, CW, CH);
 
-  // displayed strings (updateStrings) given the format choice
-  function displayStrings(cp) {
-    if (state.format === 'd') {
-      return {
-        lat: cp.latValStr + "° " + cp.latDirStr,
-        lon: cp.lonValStr + "° " + cp.lonDirStr
-      };
-    }
-    return { lat: cp.latitudeDMSString, lon: cp.longitudeDMSString };
-  }
-
-  const DIR_WORD = { N: "North", S: "South", E: "East", W: "West" };
-
-  // =========================================================================
-  //  Longitude slider <-> azimuth conversion
-  //  Slider value G is signed longitude (East positive, West negative).
-  //  az = mod(-G, 360).  Reading back: az<=180 => West (G=-az);
-  //                                    az>180  => East (G=360-az).
-  // =========================================================================
-  function lonToAz(G)  { return mod(-G, 360); }
-  function azToLon(az) { return (az <= 180) ? -az : (360 - az); }
-
-  // =========================================================================
-  //  RENDER -- redraws canvas, syncs DOM controls, updates description
-  // =========================================================================
-  function render() {
-    const thetaRad = state.thetaDeg * DEG2RAD;
-    const phiRad   = state.phiDeg * DEG2RAD;
-    doA(thetaRad, phiRad);
-
-    const az = state.cursorAz, alt = state.cursorAlt;
-    const cp = cursorStrings(az, alt);
-    const ds = displayStrings(cp);
-
-    // ---- canvas -----------------------------------------------------------
-    ctx.clearRect(0, 0, CW, CH);
-
-    // 1. globe background disc (reused exported shape), else a plain white disc
-    if (globeImgReady) {
-      ctx.drawImage(globeImg, CX - R, CY - R, 2 * R, 2 * R);
-    } else {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.fill();
-    }
-
-    // 2. subtle shading vignette (celestialBowl: clear center -> 20% black edge)
-    const grad = ctx.createRadialGradient(CX, CY, 0, CX, CY, R);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.2)');
-    ctx.fillStyle = grad;
+  // 1. globe background disc
+  if (globeImgReady) {
+    ctx.drawImage(globeImg, CX - R, CY - R, 2 * R, 2 * R);
+  } else {
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.fill();
+  }
 
-    // clip everything else to the disc so nothing spills past the globe edge
-    ctx.save();
-    ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.clip();
+  // 2. shading vignette
+  const grad = ctx.createRadialGradient(CX, CY, 0, CX, CY, R);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.2)');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.fill();
 
-    // 3. coastlines (front-facing only) -- verbatim cull logic
-    drawShores();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.clip();
 
-    // 4. faint reference meridians + gray equator (always present)
-    drawCircle(ctx, circleFromParams({alt:0, az:0,  tilt:90}), COL.meridian, 1);
-    drawCircle(ctx, circleFromParams({alt:0, az:90, tilt:90}), COL.meridian, 1);
-    if (!state.showFeatures) {
-      drawCircle(ctx, circleFromParams({alt:0, az:0, tilt:0}), COL.grayEquator, 1);
+  // 3. coastlines, rivers, and lakes
+  drawShorePolygons();
+  drawRiverPolygons();
+
+  // 4. faint reference meridians + gray equator
+  drawParams({alt:0, az:0,  tilt:90}, COL.meridian, 1);
+  drawParams({alt:0, az:90, tilt:90}, COL.meridian, 1);
+  if (!state.showFeatures) {
+    drawParams({alt:0, az:0, tilt:0}, COL.grayEquator, 1);
+  }
+
+  // 5. features
+  if (state.showFeatures) {
+    drawParams({alt:0, az:0, tilt:0}, COL.equator, 2);
+    drawParams({alt:0, az:0, tilt:90, gammaStart:-90, gammaEnd:90}, COL.primeMeridian, 2);
+    for (let i = 1; i < IDL.length; i++) {
+      const lp = IDL[i - 1], np = IDL[i];
+      drawArcPoints({az: -lp.lon, alt: lp.lat}, {az: -np.lon, alt: np.lat}, COL.idl, 2);
     }
+  }
 
-    // 5. "features": equator, prime meridian, IDL (when shown)
-    if (state.showFeatures) {
-      drawCircle(ctx, circleFromParams({alt:0, az:0, tilt:0}), COL.equator, 1);
-      drawCircle(ctx, circleFromParams({alt:0, az:0, tilt:90, gammaStart:-90, gammaEnd:90}),
-                 COL.primeMeridian, 1);
-      for (let i = 1; i < IDL.length; i++) {
-        const lp = IDL[i - 1], np = IDL[i];
-        const c = circleFromArcPoints({az: -lp.lon, alt: lp.lat},
-                                      {az: -np.lon, alt: np.lat});
-        if (c) drawCircle(ctx, c, COL.idl, 1);
+  // 6. location marker lat/lon reference circles
+  drawParams({alt:alt, az:0, tilt:0}, COL.smallCircle, 1);
+  drawParams({alt:0, az:az, tilt:90, gammaStart:-90, gammaEnd:90}, COL.smallCircle, 1);
+
+  // 7. latitude / longitude arcs
+  if (alt > 0) {
+    drawParams({alt:0, az:az, tilt:90, gammaStart:0, gammaEnd:alt}, COL.latArc, 3);
+  } else {
+    drawParams({alt:0, az:az, tilt:90, gammaStart:alt, gammaEnd:0}, COL.latArc, 3);
+  }
+  if (az > 180) {
+    drawParams({alt:0, az:0, tilt:0, gammaStart:0, gammaEnd:-az}, COL.longArc, 3);
+  } else {
+    drawParams({alt:0, az:0, tilt:180, gammaStart:0, gammaEnd:az}, COL.longArc, 3);
+  }
+
+  // 8. cities
+  if (state.showCities) { drawCities(); }
+
+  // 9. location marker dot
+  drawCursorDot(az, alt);
+
+  ctx.restore();
+
+  // 10. labels outside clip (feature leaders; surface-oriented lat/lon readouts)
+  if (state.showFeatures) {
+    drawFeatureNamedLabel(
+      'Equator', pMod(360 - state.thetaDeg + 55, 360), 0,
+      FEATURE_OFFSET.equator, COL.equatorLabel
+    );
+    drawFeatureNamedLabel(
+      'Prime Meridian', 0, 45,
+      FEATURE_OFFSET.meridian, COL.featureLabel
+    );
+    drawFeatureNamedLabel(
+      'International\nDate Line', 180, 30,
+      FEATURE_OFFSET.meridian, COL.featureLabel
+    );
+  }
+  drawLonValueLabel(ds.lon, az, alt);
+  drawLatValueLabel(ds.lat, az, alt);
+
+  fmtDecimal.checked = (state.format === 'd');
+  fmtSex.checked     = (state.format === 's');
+  showCities.checked = state.showCities;
+  showFeats.checked  = state.showFeatures;
+
+  updateCityCallout();
+  refreshCanvasName();
+  updateURL();
+}
+
+function drawShorePolygons() {
+  // This function should be integrated into kl-unl-celestial-sphere.js or
+  // kl-unl-globe.js, near to existing fillShorePolygons function.
+  const s = EARTH_SHORES;
+  const a = S.c;
+  ctx.strokeStyle = COL.shore;
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  const back = function (pt) { return      pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0; };
+  const sx   = function (pt) { return CX + pt.x * a.a0 + pt.y * a.a1; };
+  const sy   = function (pt) { return CY + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5; };
+  for (let i = 0; i < s.length && i <= POLY_LIMIT; i++) {
+    const p  = s[i];
+    const pl = p.length;
+    let   pt = p[pl - 1];
+    let   ib = back(pt);
+    if (!ib) { ctx.moveTo(sx(pt), sy(pt)); }
+    for (let k = 0; k < pl; k++) {
+      pt = p[k];
+      if (back(pt)) { ib = true; }
+      else {
+        if (ib) { ctx.moveTo(sx(pt), sy(pt)); }
+        else    { ctx.lineTo(sx(pt), sy(pt)); }
+        ib = false;
       }
     }
+  }
+  ctx.stroke();
+}
 
-    // 6. cursor's latitude/longitude reference circles (thin gray)
-    drawCircle(ctx, circleFromParams({alt:alt, az:0, tilt:0}), COL.smallCircle, 1);          // latCircle
-    drawCircle(ctx, circleFromParams({alt:0, az:az, tilt:90, gammaStart:-90, gammaEnd:90}),  // longCircle
-               COL.smallCircle, 1);
-
-    // 7. latitude / longitude arcs (thick, colored) -- per moveCursor
-    if (alt > 0) {
-      drawCircle(ctx, circleFromParams({alt:0, az:az, tilt:90, gammaStart:0, gammaEnd:alt}),
-                 COL.latArc, 3);
-    } else {
-      drawCircle(ctx, circleFromParams({alt:0, az:az, tilt:90, gammaStart:alt, gammaEnd:0}),
-                 COL.latArc, 3);
+function drawRiverPolygons() {
+  // This function should be integrated into kl-unl-celestial-sphere.js or
+  // kl-unl-globe.js, near to existing fillShorePolygons function.
+  // Great Lakes and Amazon River, and a few more friends
+  const s = EARTH_INLAND_WATER;
+  const a = S.c;
+  ctx.strokeStyle = COL.water;
+  ctx.lineWidth   = 0.75;
+  ctx.beginPath();
+  const back = function (pt) { return      pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0; };
+  const sx   = function (pt) { return CX + pt.x * a.a0 + pt.y * a.a1; };
+  const sy   = function (pt) { return CY + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5; };
+  for (let i = 0; i < s.length && i <= POLY_LIMIT; i++) {
+    const p  = s[i];
+    const pl = p.length;
+    let   pt = p[0];
+    let   ib = back(pt);
+    if (!ib) { ctx.moveTo(sx(pt), sy(pt)); }
+    for (let k = 0; k < pl; k++) {
+      pt = p[k];
+      if (back(pt)) { ib = true; }
+      else {
+        if (ib) { ctx.moveTo(sx(pt), sy(pt)); }
+        else    { ctx.lineTo(sx(pt), sy(pt)); }
+        ib = false;
+      }
     }
-    if (az > 180) {
-      drawCircle(ctx, circleFromParams({alt:0, az:0, tilt:0, gammaStart:0, gammaEnd:-az}),
-                 COL.longArc, 3);
-    } else {
-      drawCircle(ctx, circleFromParams({alt:0, az:0, tilt:180, gammaStart:0, gammaEnd:az}),
-                 COL.longArc, 3);
+  }
+  ctx.stroke();
+}
+
+function cityAzAlt(city) {
+  let lat = city.lat.deg + city.lat.min / 60;
+  if (city.lat.dir === 'S') { lat *= -1; }
+  let lon = city.lon.deg + city.lon.min / 60;
+  if (city.lon.dir === 'W') { lon *= -1; }
+  return { az: -lon, alt: lat };
+}
+
+function cityScreen(city) {
+  const aa = cityAzAlt(city);
+  return project(aa.az, aa.alt, 0.99);
+}
+
+function drawCities() {
+  for (let i = 0; i < CITY_LIST.length; i++) {
+    const sp = cityScreen(CITY_LIST[i]);
+    if (sp.depth < 0) { continue; }
+    const hi = (i === hoverCity);
+    /*
+    ctx.fillStyle = hi ? COL.cityDotHi : COL.cityDot;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, hi ? 4.5 : 3.5, 0, TWO_PI);
+    ctx.fill();
+    */
+
+    const r           = 8;
+    const worldPt     = { az:  cityAzAlt( CITY_LIST[i] ).az,
+                          alt: cityAzAlt( CITY_LIST[i] ).alt, r: 1 };
+    const isHovered   = (i === hoverCity);
+    let spriteScale = citImg.naturalWidth  ? (2 * r) / citImg.naturalWidth  : 1;
+    if (isHovered)  { 
+      spriteScale   = citHImg.naturalWidth ? (2 * r) / citHImg.naturalWidth : 1;
     }
-
-    // 8. cities (front-facing, when shown)
-    if (state.showCities) { drawCities(); }
-
-    // 9. cursor dot (on the sphere surface, inside the disc clip)
-    drawCursorDot(az, alt);
-
+    ctx.save(); ctx.translate(CX, CY);
+    drawStarSprite(ctx, S, worldPt, citImg, citHImg, isHovered, {
+      sp:    { x: sp.x - CX, y: sp.y - CY, z: sp.depth },
+      scale: spriteScale
+    });
     ctx.restore();
 
-    // 10. labels -- drawn OUTSIDE the disc clip. The r=1.1 feature labels sit
-    //     beyond the sphere silhouette and must not be clipped to the disc.
-    if (state.showFeatures) {
-      drawLabel("Equator", mod(360 - state.thetaDeg, 360), 0, 1.1, COL.equatorLabel);
-      drawLabel("Prime Meridian", 0, 45, 1.1, COL.featureLabel);
-      drawLabel("International\nDate Line", 180, 30, 1.1, COL.featureLabel);
-    }
-    // longitude label near cursor; latitude label offset
-    drawLabel(ds.lon, az, (alt > 0 ? -6 : 6), 1, COL.longLabel);
-    drawLabel(ds.lat, az + 16, alt / 2, 1, COL.latLabel);
+    // Keyboard handle tracks city screen position
+    const cRect    = canvas.getBoundingClientRect();
+    const parent   = dot.offsetParent || canvas.parentElement;
+    const pRect    = parent.getBoundingClientRect();
+    dot.style.left = (cRect.left - pRect.left) + sp.x * (cRect.width  / CW) + 'px';
+    dot.style.top  = (cRect.top  - pRect.top)  + sp.y * (cRect.height / CH) + 'px';
 
-    // ---- DOM sync ---------------------------------------------------------
-    // Update typable fields, but never clobber one the user is editing.
-    setFieldSilently(latField, ds.lat);
-    setFieldSilently(lonField, ds.lon);
-    setFieldSilently(rotField, Math.round(mod(state.thetaDeg, 360)) + "°");
-    setFieldSilently(tiltField, Math.round(state.phiDeg) + "°");
-
-    // keep sliders in sync without firing their input handlers
-    setSliderSilently(latSlider, alt);
-    setSliderSilently(lonSlider, azToLon(az));
-    setSliderSilently(rotSlider, mod(state.thetaDeg, 360));
-    setSliderSilently(tiltSlider, state.phiDeg);
-
-    latSlider.setAttribute('aria-valuetext',
-      "Latitude " + cp.latValStr + " degrees " + DIR_WORD[cp.latDirStr]);
-    lonSlider.setAttribute('aria-valuetext',
-      "Longitude " + cp.lonValStr + " degrees " + DIR_WORD[cp.lonDirStr]);
-    rotSlider.setAttribute('aria-valuetext',
-      "Globe rotation " + Math.round(mod(state.thetaDeg, 360)) + " degrees");
-    tiltSlider.setAttribute('aria-valuetext',
-      "Globe tilt " + Math.round(state.phiDeg) + " degrees");
-
-    fmtDecimal.checked = (state.format === 'd');
-    fmtSex.checked     = (state.format === 's');
-    showCities.checked = state.showCities;
-    showFeats.checked  = state.showFeatures;
-
-    updateCityCallout();
-
-    // ---- text equivalent of the diagram ----------------------------------
-    let desc = "Globe showing a cursor at latitude " + cp.latValStr + " degrees " +
-      DIR_WORD[cp.latDirStr] + ", longitude " + cp.lonValStr + " degrees " +
-      DIR_WORD[cp.lonDirStr] + ". ";
-    desc += state.showFeatures ? "Equator, prime meridian and international date line shown. "
-                               : "Reference features hidden. ";
-    desc += state.showCities ? "City markers shown." : "City markers hidden.";
-    globeDesc.textContent = desc;
   }
+}
 
-  // ---- coastlines: verbatim front/back cull from shoreDemo -----------------
-  function drawShores() {
-    const s = window.SHORE_DATA;
-    ctx.strokeStyle = COL.shore;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    const back = function (pt) { return pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0; };
-    const sx = function (pt) { return CX + pt.x * a.a0 + pt.y * a.a1; };
-    const sy = function (pt) { return CY + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5; };
-    for (let i = 0; i < s.length && i <= POLY_LIMIT; i++) {
-      const p = s[i];
-      const pl = p.length;
-      let pt = p[pl - 1];
-      let ib = back(pt);
-      if (!ib) { ctx.moveTo(sx(pt), sy(pt)); }
-      for (let k = 0; k < pl; k++) {
-        pt = p[k];
-        if (back(pt)) { ib = true; }
-        else {
-          if (ib) { ctx.moveTo(sx(pt), sy(pt)); }
-          else { ctx.lineTo(sx(pt), sy(pt)); }
-          ib = false;
-        }
+function dehoverCity() {
+  if ( hoverCity === null ) return;
+  let i     = hoverCity;
+  hoverCity = null;
+  onCity    =   -1;
+  const sp = cityScreen(CITY_LIST[i]);
+  if (sp.depth < 0) { return; }
+  const hi = (i === hoverCity);
+  /*
+  ctx.fillStyle = hi ? COL.cityDotHi : COL.cityDot;
+  ctx.beginPath();
+  ctx.arc(sp.x, sp.y, hi ? 4.5 : 3.5, 0, TWO_PI);
+  ctx.fill();
+  */
+
+  const r           = 8;
+  const worldPt     = { az:  cityAzAlt( CITY_LIST[i] ).az,
+                        alt: cityAzAlt( CITY_LIST[i] ).alt, r: 1 };
+  const isHovered   = (i === hoverCity);
+  let spriteScale = citImg.naturalWidth  ? (2 * r) / citImg.naturalWidth  : 1;
+  if (isHovered)  { 
+    spriteScale   = citHImg.naturalWidth ? (2 * r) / citHImg.naturalWidth : 1;
+  }
+  ctx.save(); ctx.translate(CX, CY);
+  drawStarSprite(ctx, S, worldPt, citImg, citHImg, isHovered, {
+    sp:    { x: sp.x - CX, y: sp.y - CY, z: sp.depth },
+    scale: spriteScale
+  });
+  ctx.restore();
+
+  // Keyboard handle tracks city screen position
+  const cRect    = canvas.getBoundingClientRect();
+  const parent   = dot.offsetParent || canvas.parentElement;
+  const pRect    = parent.getBoundingClientRect();
+  dot.style.left = (cRect.left - pRect.left) + sp.x * (cRect.width  / CW) + 'px';
+  dot.style.top  = (cRect.top  - pRect.top)  + sp.y * (cRect.height / CH) + 'px';
+}
+
+function drawCursorDot(azDeg, altDeg) {
+  const sp = project(azDeg, altDeg, 1);
+  if (sp.depth < 0) { return; }
+  /*
+  ctx.beginPath(); ctx.arc(sp.x+10, sp.y, 5, 0, TWO_PI);
+  ctx.fillStyle = COL.cursorDot; ctx.fill();
+  */
+
+  const r           = 8;
+  const worldPt     = { az: azDeg, alt: altDeg, r: 1 };
+  const isHovered   = (onCity !== -1);
+  const spriteScale = dotImg.naturalWidth ? (2 * r) / dotImg.naturalWidth : 1;
+
+  ctx.save(); ctx.translate(CX, CY);
+  drawStarSprite(ctx, S, worldPt, dotImg, dotImg, isHovered, {
+    sp:    { x: sp.x - CX, y: sp.y - CY, z: sp.depth },
+    scale: spriteScale
+  });
+  ctx.restore();
+  
+  // Keyboard handle tracks location marker screen position and current coordinates
+  const cRect    = canvas.getBoundingClientRect();
+  const parent   = dot.offsetParent || canvas.parentElement;
+  const pRect    = parent.getBoundingClientRect();
+  dot.style.left = (cRect.left - pRect.left) + sp.x * (cRect.width  / CW) + 'px';
+  dot.style.top  = (cRect.top  - pRect.top)  + sp.y * (cRect.height / CH) + 'px';
+}
+
+/* ---- Feature labels (AltAz Meridian / Horizon Plane style) --------------- */
+const FEATURE_FONT = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
+const VALUE_FONT   = '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
+// Offsets [dx, dy, attachSide] in stage px; attach 0=top 1=right 2=bottom 3=left.
+const FEATURE_OFFSET = {
+  equator:  [-46, 26, 0],   // Horizon Plane-like: left and a bit down
+  meridian: [-74, -4, 1]    // Meridian-like: left and a tiny bit up
+};
+
+function featureLabelMetrics(text) {
+  const lines = String(text).split('\n');
+  ctx.save();
+  ctx.font = FEATURE_FONT;
+  let maxW = 0;
+  for (let i = 0; i < lines.length; i++) {
+    maxW = Math.max(maxW, ctx.measureText(lines[i]).width);
+  }
+  ctx.restore();
+  const match = FEATURE_FONT.match(/(\d+)px/);
+  const lineH = match ? parseInt(match[1], 10) + 1 : 16;
+  const halfW = maxW / 2;
+  const halfH = (lines.length * lineH) / 2;
+  return { lines, halfW, halfH, lineH };
+}
+
+function featureLabelPos(anchor, text, offset) {
+  const [dx0, dy0, os] = offset;
+  const { lines, halfW, halfH, lineH } = featureLabelMetrics(text);
+  const pad = 8;
+  let x = anchor.x + dx0;
+  let y = anchor.y + dy0;
+  x = Math.min(CW - pad - halfW, Math.max(pad + halfW, x));
+  y = Math.min(CH - pad - halfH, Math.max(pad + halfH, y));
+  let xll, yll;
+  if      (os === 0) { xll = x - anchor.x;               yll = y - anchor.y - halfH; }
+  else if (os === 1) { xll = x - anchor.x + 1.15 * halfW; yll = y - anchor.y; }
+  else if (os === 2) { xll = x - anchor.x;               yll = y - anchor.y + halfH * 1.3; }
+  else               { xll = x - anchor.x - 1.15 * halfW; yll = y - anchor.y; }
+  return { x, y, xll, yll, lines, halfH, lineH };
+}
+
+function drawFeatureLeader(anchor, pos) {
+  const gap = 8;
+  const ang = -Math.atan2(-pos.yll, -pos.xll);
+  const x0  = anchor.x + pos.xll;
+  const y0  = anchor.y + pos.yll;
+  const x1  = anchor.x - gap * Math.cos(ang);
+  const y1  = anchor.y + gap * Math.sin(ang);
+  ctx.save();
+  ctx.lineCap     = 'round';
+  ctx.lineJoin    = 'round';
+  ctx.miterLimit  = 2;
+  ctx.strokeStyle = hexToRGBA(S.CSC.LABEL_HALO, 0.85);
+  ctx.lineWidth   = 2.6;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.strokeStyle = S.CSC.LABEL_LNSG;
+  ctx.lineWidth   = 1.3;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.restore();
+}
+
+function drawFeatureNamedLabel(text, azDeg, altDeg, offset, fillColor) {
+  const sp = project(azDeg, altDeg, 1);
+  if (sp.depth < 0) return;
+  const anchor = { x: sp.x, y: sp.y };
+  const pos    = featureLabelPos(anchor, text, offset);
+  drawFeatureLeader(anchor, pos);
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.lineJoin     = 'round';
+  ctx.miterLimit   = 2;
+  ctx.font         = FEATURE_FONT;
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth    = 3;
+  ctx.strokeStyle  = S.CSC.LABEL_HALO;
+  ctx.fillStyle    = fillColor;
+  const y0 = -((pos.lines.length - 1) * pos.lineH) / 2;
+  for (let i = 0; i < pos.lines.length; i++) {
+    const ty = y0 + i * pos.lineH;
+    ctx.strokeText(pos.lines[i], 0, ty);
+    ctx.fillText(  pos.lines[i], 0, ty);
+  }
+  ctx.restore();
+  drawFeatureLeader(anchor, pos);
+}
+
+/* ---- Lat / lon value labels (surface-oriented, AltAz-style) -------------- */
+function drawLatValueLabel(text, azDeg, altDeg) {
+  // Beside the meridian arc at mid-arc height.
+  // drawOrientedLabel expects origin at globe center (AltAz translates once).
+  const sgn = azDeg < 180 ? 1 : -1;
+  const pt  = { az: azDeg + sgn*17, alt: altDeg / 2, r: 1.001 };
+  const sp  = project(pt.az, pt.alt, pt.r);
+  if (sp.depth < 0) return;
+  ctx.save();
+  ctx.translate(CX, CY);
+  drawOrientedLabel(ctx, S, pt, text, COL.latLabel, {
+    font: VALUE_FONT,
+    halo: S.CSC.LABEL_HALO
+  });
+  ctx.restore();
+}
+
+function drawLonValueLabel(text, azDeg, altDeg) {
+  // Offset from location marker meridian; west north of equator, east south.
+//const altOff = azToLon(azDeg) < 0 ? 5 : -5;
+  const sgn    = azDeg  < 180 ? 1 : -1;
+  const altOff = altDeg <   0 ? 5 : -5;
+  const pt     = { az: azDeg - sgn*17, alt: altOff, r: 1.001 };
+  const sp     = project(pt.az, pt.alt, pt.r);
+  if (sp.depth < 0) return;
+  ctx.save();
+  ctx.translate(CX, CY);
+  drawOrientedLabel(ctx, S, pt, text, COL.longLabel, {
+    font: VALUE_FONT,
+    halo: S.CSC.LABEL_HALO
+  });
+  ctx.restore();
+}
+
+function updateCityCallout() {
+  if (hoverCity === null || !state.showCities) {
+    cityCallout.style.display = 'none';
+    cityCallout.setAttribute('aria-hidden', 'true');
+    return;
+  }
+  const city = CITY_LIST[hoverCity];
+  const sp   = cityScreen(city);
+  if (sp.depth < 0) {
+    cityCallout.style.display = 'none';
+    cityCallout.setAttribute('aria-hidden', 'true');
+    return;
+  }
+  const cRect   = canvas.getBoundingClientRect();
+  const parent  = cityCallout.offsetParent || canvas.parentElement;
+  const pRect   = parent.getBoundingClientRect();
+  const scaleX  = cRect.width  / CW;
+  const scaleY  = cRect.height / CH;
+
+  const clientX = cRect.left + sp.x * scaleX;
+  const clientY = cRect.top  + sp.y * scaleY;
+
+  cityCallout.textContent   = city.name;
+  cityCallout.style.display = 'block';
+  cityCallout.style.left    = (clientX - pRect.left) + 'px';
+  cityCallout.style.top     = (clientY - pRect.top)  + 'px';
+  cityCallout.setAttribute('aria-hidden', 'false');
+  cityBulletin = ' Highlighting ' + cityCallout.textContent + ' on globe.';
+}
+
+// Functions to support user-addition of new cities
+function sanitizePlaceName(raw) {
+  const cleaned = String(raw || '')
+    .replace(/[^\p{L}\p{N}\s.,'’ʻ-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NAME_LEN);
+  return cleaned;
+}
+
+function formatSignedCoord(val, posHemi, negHemi) {
+  const hemi   = val < 0 ? negHemi : posHemi;
+  const abs    = Math.abs(val);
+  const deg    = Math.floor(abs);
+  const min    = ((abs - deg) * 60);
+  const minStr = min < 10 ? '0' + min.toFixed(2) : min.toFixed(2);
+  return `${abs.toFixed(5)}° ${hemi} (${deg}° ${minStr}' ${hemi})`;
+}
+
+function updatePlacePreview() {
+  const lat   = parseCoord(placeLatInput.value, 'lat');
+  const lon   = parseCoord(placeLonInput.value, 'lon');
+  const latOk = Number.isFinite(lat) && lat >=  -90 && lat <=  90;
+  const lonOk = Number.isFinite(lon) && lon >= -180 && lon <= 180;
+
+  if (!placeLatInput.value.trim() && !placeLonInput.value.trim()) {
+    placePreview.textContent = '';
+    return;
+  }
+  if (!latOk || !lonOk) {
+    addPlaceBtn.disabled = true;
+    placePreview.textContent = 'Enter valid latitude (-90° to 90°) and longitude (-180° to 180°).';
+    return;
+  }
+  let i, dupName = '.';
+  if ( placeNameInput.value != '' )  { 
+    for (i = 0; i < customCities.length; i++)  {
+      if ( placeNameInput.value == customCities[i].name )  {
+        dupName = '; note location name already in use.';
+        i = customCities.length;
       }
     }
-    ctx.stroke();
   }
+  addPlaceBtn.disabled     = false;
+  addPlaceBtn.focus();
+  placePreview.textContent =
+    'Interpreted as: ' +
+    formatSignedCoord(lat, 'N', 'S') + ', ' +
+    formatSignedCoord(lon, 'E', 'W') + dupName;
+}
 
-  // ---- cities -------------------------------------------------------------
-  function cityAzAlt(city) {
-    let lat = city.lat.deg + city.lat.min / 60;
-    if (city.lat.dir === "S") { lat *= -1; }
-    let lon = city.lon.deg + city.lon.min / 60;
-    if (city.lon.dir === "W") { lon *= -1; }
-    return { az: -lon, alt: lat };       // addObject(... {az:-lon, alt:lat, r:0.99})
+// Smart pair-paste on latitude box: split comma or N/S + E/W pairs
+placeLatInput.addEventListener('paste', (ev) => {
+  const clip = (ev.clipboardData || window.clipboardData)?.getData('text') || '';
+  const text = clip.replace('(', '').replace(')', '');
+  // Match either "lat, lon" or "... [NS] ... [EW] ..."
+  let parts = null;
+  const hemiSplit = text.match(/^(.*?[NnSs])\s+([EeWw].*|.*?\d\s*[EeWw])$/);
+  if (hemiSplit) {
+    parts = [hemiSplit[1], hemiSplit[2]];
+  } else if (text.includes(',')) {
+    const idx = text.indexOf(',');
+    parts     = [text.slice(0, idx), text.slice(idx + 1)];
   }
-
-  function cityScreen(city) {
-    const aa = cityAzAlt(city);
-    return project(horizonToXYZ(aa.az, aa.alt, 0.99));
-  }
-
-  function drawCities() {
-    for (let i = 0; i < CITY_LIST.length; i++) {
-      const sp = cityScreen(CITY_LIST[i]);
-      if (sp.depth < 0) { continue; }    // back hemisphere hidden by disc
-      const hi = (i === hoverCity);
-      ctx.fillStyle = hi ? COL.cityDotHi : COL.cityDot;   // both #666 (frame 2 just grows)
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, hi ? 4.5 : 3.5, 0, TWO_PI);     // measured from City Dot frames
-      ctx.fill();
-    }
-  }
-
-  // ---- cursor dot ---------------------------------------------------------
-  function drawCursorDot(azDeg, altDeg) {
-    const sp = project(horizonToXYZ(azDeg, altDeg, 1));
-    if (sp.depth < 0) { return; }
-    ctx.beginPath(); ctx.arc(sp.x, sp.y, 5, 0, TWO_PI);   // solid black, r~5 (Cursor Dot)
-    ctx.fillStyle = COL.cursorDot; ctx.fill();
-  }
-
-  // ---- in-globe text labels (upright; AS uses a slight surface skew) -------
-  function drawLabel(text, azDeg, altDeg, r, color) {
-    const sp = project(horizonToXYZ(azDeg, altDeg, r));
-    if (sp.depth < 0) { return; }
-    ctx.fillStyle = color;
-    ctx.font = '11px Verdana, Geneva, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const lines = text.split('\n');
-    const lh = 12;
-    const y0 = sp.y - (lines.length - 1) * lh / 2;
-    for (let i = 0; i < lines.length; i++) { ctx.fillText(lines[i], sp.x, y0 + i * lh); }
-  }
-
-  // ---- floating city callout (HTML overlay) -------------------------------
-  function updateCityCallout() {
-    if (hoverCity === null || !state.showCities) {
-      cityCallout.style.display = 'none';
-      cityCallout.setAttribute('aria-hidden', 'true');
-      return;
-    }
-    const city = CITY_LIST[hoverCity];
-    const sp = cityScreen(city);
-    if (sp.depth < 0) {
-      cityCallout.style.display = 'none';
-      cityCallout.setAttribute('aria-hidden', 'true');
-      return;
-    }
-    // position relative to the displayed canvas (internal coords -> CSS px)
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width / CW, scaleY = rect.height / CH;
-    cityCallout.textContent = city.name;
-    cityCallout.style.display = 'block';
-    cityCallout.style.left = (sp.x * scaleX) + 'px';
-    cityCallout.style.top  = (sp.y * scaleY) + 'px';
-    cityCallout.setAttribute('aria-hidden', 'false');
-  }
-
-  // =========================================================================
-  //  Pointer interaction (mouse + touch share one path via Pointer Events)
-  // =========================================================================
-  let dragMode = null;            // 'cursor' | 'rotate' | null
-  let dragStart = null;           // {x,y,theta,phi} for rotate
-
-  // convert a pointer event to sphere-local coords (origin at globe center)
-  function pointerToSphere(ev) {
-    const rect = canvas.getBoundingClientRect();
-    const ix = (ev.clientX - rect.left) * (CW / rect.width);
-    const iy = (ev.clientY - rect.top)  * (CH / rect.height);
-    return { x: ix - CX, y: iy - CY };
-  }
-
-  function findCityUnder(spx, spy) {
-    if (!state.showCities) { return null; }
-    for (let i = 0; i < CITY_LIST.length; i++) {
-      const sp = cityScreen(CITY_LIST[i]);
-      if (sp.depth < 0) { continue; }
-      const dx = (CX + spx) - sp.x, dy = (CY + spy) - sp.y;
-      if (dx * dx + dy * dy <= 36) { return i; }   // within 6 px
-    }
-    return null;
-  }
-
-  // plain drag -> moveCursor (set cursor lat/long from screen point)
-  function doMoveCursor(spx, spy) {
-    const pt = getMouseAltAz(spx, spy, state.thetaDeg * DEG2RAD, state.phiDeg * DEG2RAD);
-    if (pt && pt.alt != null) {
-      state.cursorAz = pt.az;
-      state.cursorAlt = pt.alt;
-      render();
-    }
-  }
-
-  // shift drag -> rotate globe (verbatim shoreDemo.updateSimpleDragging math)
-  function doRotate(spx, spy) {
-    let newTheta = RAD2DEG * (dragStart.theta - (spx - dragStart.x) / R);
-    let newPhi   = RAD2DEG * (dragStart.phi  + (spy - dragStart.y) / R);
-    newTheta = mod(newTheta, 360);
-    newPhi = mod(newPhi + 180, 360) - 180;
-    if (newPhi > 90) { newPhi = 90; }
-    else if (newPhi < -90) { newPhi = -90; }
-    state.thetaDeg = newTheta;
-    state.phiDeg = newPhi;
-    render();
-  }
-
-  canvas.addEventListener('pointerdown', function (ev) {
-    const sp = pointerToSphere(ev);
-    if (Math.sqrt(sp.x * sp.x + sp.y * sp.y) > R) { return; }  // outside disc
-    try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* non-fatal */ }
-    canvas.focus();                       // clicking the globe moves focus to it
+  if (parts && parts[0].trim() && parts[1].trim()) {
     ev.preventDefault();
-    if (ev.shiftKey) {
-      dragMode = 'rotate';
-      dragStart = { x: sp.x, y: sp.y,
-                    theta: state.thetaDeg * DEG2RAD, phi: state.phiDeg * DEG2RAD };
-    } else {
-      dragMode = 'cursor';
-      doMoveCursor(sp.x, sp.y);
-    }
-  });
-
-  canvas.addEventListener('pointermove', function (ev) {
-    const sp = pointerToSphere(ev);
-    if (dragMode === 'cursor') { doMoveCursor(sp.x, sp.y); }
-    else if (dragMode === 'rotate') { doRotate(sp.x, sp.y); }
-    else {
-      // hover: show city label
-      const c = findCityUnder(sp.x, sp.y);
-      if (c !== hoverCity) { hoverCity = c; updateCityCallout(); }
-    }
-  });
-
-  function endDrag(ev) {
-    if (dragMode) {
-      dragMode = null;
-      dragStart = null;
-      announceCursor();
-    }
+    placeLatInput.value = parts[0].trim();
+    placeLonInput.value = parts[1].trim();
+    updatePlacePreview();
   }
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('pointerleave', function () {
-    if (!dragMode && hoverCity !== null) { hoverCity = null; updateCityCallout(); }
-  });
+});
 
-  // When the globe canvas is focused, arrow keys move the cursor location (the point
-  // on the surface). Up/Down = latitude north/south, Left/Right = longitude west/east;
-  // hold Shift (or use Page Up/Down for latitude) for a larger 10-degree step.
-  canvas.addEventListener('keydown', function (ev) {
-    const step = ev.shiftKey ? 10 : 1;
-    let alt = state.cursorAlt;
-    let lon = azToLon(state.cursorAz);      // signed longitude, East positive
-    let handled = true;
-    switch (ev.key) {
-      case 'ArrowUp':    alt += step; break;
-      case 'ArrowDown':  alt -= step; break;
-      case 'ArrowRight': lon += step; break;   // east
-      case 'ArrowLeft':  lon -= step; break;   // west
-      case 'PageUp':     alt += 10;   break;
-      case 'PageDown':   alt -= 10;   break;
-      default: handled = false;
-    }
-    if (!handled) { return; }                 // let Tab and other keys pass through
-    ev.preventDefault();
-    if (alt > 90) { alt = 90; } else if (alt < -90) { alt = -90; }   // clamp at poles
-    lon = ((lon + 180) % 360 + 360) % 360 - 180;                     // wrap longitude
-    state.cursorAlt = alt;
-    state.cursorAz = lonToAz(lon);
-    render();
-    announceCursor();
-  });
+[placeLatInput, placeLonInput].forEach((el) => {
+  el.addEventListener('change', updatePlacePreview);
+  el.addEventListener('blur',   updatePlacePreview);
+});
 
-  // =========================================================================
-  //  Keyboard / native controls
-  // =========================================================================
-  let silentSlider = false;
-  function setSliderSilently(slider, value) {
-    silentSlider = true;
-    slider.value = value;
-    silentSlider = false;
+function decToDmsObj(val, posHemi, negHemi) {
+  const dir = val < 0 ? negHemi : posHemi;
+  const abs = Math.abs(val);
+  const deg = Math.floor(abs);
+  const min = (abs - deg) * 60;
+  return { deg, min, dir };
+}
+
+function addCustomCityToList(name, latDeg, lonDeg) {
+  const entry = {
+    name,
+    lat: decToDmsObj(latDeg, 'N', 'S'),
+    lon: decToDmsObj(lonDeg, 'E', 'W'),
+    _custom: true
+  };
+  customCities.push({ name, lat: Number(latDeg.toFixed(5)), lon: Number(lonDeg.toFixed(5)) });
+  CITY_LIST.push(entry);
+  return entry;
+}
+
+function syncAddPlaceCap() {
+  const full = customCities.length >= MAX_CUSTOM_CITIES;
+  addPlaceBtn.disabled = full;
+  if (full && !placePreview.textContent) {
+    placePreview.textContent = `Maximum of ${MAX_CUSTOM_CITIES} added locations reached.`;
+  }
+}
+
+addPlaceBtn.addEventListener('click', () => {
+  if (customCities.length >= MAX_CUSTOM_CITIES) return;
+  const lat = parseCoord(placeLatInput.value, 'lat');
+  const lon = parseCoord(placeLonInput.value, 'lon');
+  if (!Number.isFinite(lat) || lat <  -90 || lat >  90 ||
+      !Number.isFinite(lon) || lon < -180 || lon > 180) {
+    updatePlacePreview();
+    announceLive(srStatus, 'Please enter valid latitude and longitude values before adding.');
+    return;
   }
 
-  // Update a typable field's value, unless the user is currently editing it.
-  function setFieldSilently(field, text) {
-    if (document.activeElement !== field) { field.value = text; }
-  }
+  const name = sanitizePlaceName(placeNameInput.value) ||
+    `${Number(lat.toFixed(5))}, ${Number(lon.toFixed(5))}`;
 
-  latSlider.addEventListener('input', function () {
-    if (silentSlider) { return; }
-    state.cursorAlt = parseFloat(latSlider.value);
-    render();
-  });
-  lonSlider.addEventListener('input', function () {
-    if (silentSlider) { return; }
-    state.cursorAz = lonToAz(parseFloat(lonSlider.value));
-    render();
-  });
-  rotSlider.addEventListener('input', function () {
-    if (silentSlider) { return; }
-    state.thetaDeg = parseFloat(rotSlider.value);
-    render();
-  });
-  tiltSlider.addEventListener('input', function () {
-    if (silentSlider) { return; }
-    state.phiDeg = parseFloat(tiltSlider.value);
-    render();
-  });
-
-  // announce on commit (change), not on every input tick
-  latSlider.addEventListener('change', announceCursor);
-  lonSlider.addEventListener('change', announceCursor);
-  rotSlider.addEventListener('change', function () {
-    announce("Globe rotation " + Math.round(mod(state.thetaDeg, 360)) + " degrees.");
-  });
-  tiltSlider.addEventListener('change', function () {
-    announce("Globe tilt " + Math.round(state.phiDeg) + " degrees.");
-  });
-
-  // ---- typable value fields ------------------------------------------------
-  // Tolerant parse: pull the numeric tokens out of whatever the user typed.
-  // 1 token = decimal degrees; 2-3 tokens = degrees, minutes, seconds.
-  function parseAngle(str) {
-    const nums = (String(str).match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
-    if (!nums.length) { return null; }
-    const mag = Math.abs(nums[0]) +
-                (nums.length > 1 ? Math.abs(nums[1]) / 60 : 0) +
-                (nums.length > 2 ? Math.abs(nums[2]) / 3600 : 0);
-    return { mag: mag, neg: nums[0] < 0 };
-  }
-
-  // Read the signed value currently shown in a field (null if unparseable).
-  function readLat() {
-    const p = parseAngle(latField.value); if (!p) { return null; }
-    let v = p.mag;
-    if (/s/i.test(latField.value)) { v = -v; }             // explicit south
-    else if (!/n/i.test(latField.value) && p.neg) { v = -v; }  // or a negative number
-    return v;
-  }
-  function readLon() {
-    const p = parseAngle(lonField.value); if (!p) { return null; }
-    let g = p.mag;                                          // East positive
-    if (/w/i.test(lonField.value)) { g = -g; }             // explicit west
-    else if (!/e/i.test(lonField.value) && p.neg) { g = -g; }  // or a negative number
-    return g;
-  }
-  function readRot()  { const p = parseAngle(rotField.value);  return p ? (p.neg ? -p.mag : p.mag) : null; }
-  function readTilt() { const p = parseAngle(tiltField.value); return p ? (p.neg ? -p.mag : p.mag) : null; }
-
-  // Apply a value (clamp/wrap), redraw, announce, and refresh the (focused) field.
-  function applyLat(v) {
-    if (v > 90) { v = 90; } else if (v < -90) { v = -90; }   // clamp at the poles
-    state.cursorAlt = v; render(); announceCursor();
-    latField.value = displayStrings(cursorStrings(state.cursorAz, state.cursorAlt)).lat;
-  }
-  function applyLon(g) {
-    g = ((g + 180) % 360 + 360) % 360 - 180;                 // wrap to [-180, 180)
-    state.cursorAz = lonToAz(g); render(); announceCursor();
-    lonField.value = displayStrings(cursorStrings(state.cursorAz, state.cursorAlt)).lon;
-  }
-  function applyRot(t) {
-    state.thetaDeg = mod(t, 360); render();
-    announce("Globe rotation " + Math.round(mod(state.thetaDeg, 360)) + " degrees.");
-    rotField.value = Math.round(mod(state.thetaDeg, 360)) + "°";
-  }
-  function applyTilt(t) {
-    if (t > 90) { t = 90; } else if (t < -90) { t = -90; }
-    state.phiDeg = t; render();
-    announce("Globe tilt " + Math.round(state.phiDeg) + " degrees.");
-    tiltField.value = Math.round(state.phiDeg) + "°";
-  }
-
-  // Commit (Enter/blur): apply the typed value, or revert the field if unparseable.
-  function commitLat()  { const v = readLat();  if (v !== null) { applyLat(v); }  else { latField.value  = displayStrings(cursorStrings(state.cursorAz, state.cursorAlt)).lat; } }
-  function commitLon()  { const g = readLon();  if (g !== null) { applyLon(g); }  else { lonField.value  = displayStrings(cursorStrings(state.cursorAz, state.cursorAlt)).lon; } }
-  function commitRot()  { const t = readRot();  if (t !== null) { applyRot(t); }  else { rotField.value  = Math.round(mod(state.thetaDeg, 360)) + "°"; } }
-  function commitTilt() { const t = readTilt(); if (t !== null) { applyTilt(t); } else { tiltField.value = Math.round(state.phiDeg) + "°"; } }
-
-  // Step by a delta from the field's current value (or the committed state value).
-  function stepLat(d)  { let v = readLat();  if (v === null) { v = state.cursorAlt; }        applyLat(v + d); }
-  function stepLon(d)  { let g = readLon();  if (g === null) { g = azToLon(state.cursorAz); } applyLon(g + d); }
-  function stepRot(d)  { let t = readRot();  if (t === null) { t = state.thetaDeg; }          applyRot(t + d); }
-  function stepTilt(d) { let t = readTilt(); if (t === null) { t = state.phiDeg; }            applyTilt(t + d); }
-
-  // Wire a field: commit on Enter/blur; when the field is focused, Arrow Up/Down,
-  // Page Up/Down and the mouse wheel step the value (hold Shift for a 10-unit step).
-  function wireField(field, commit, step) {
-    field.addEventListener('change', commit);
-    field.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') { ev.preventDefault(); commit(); field.select(); return; }
-      let d = 0;
-      if      (ev.key === 'ArrowUp')   { d =  (ev.shiftKey ? 10 : 1); }
-      else if (ev.key === 'ArrowDown') { d = -(ev.shiftKey ? 10 : 1); }
-      else if (ev.key === 'PageUp')    { d =  10; }
-      else if (ev.key === 'PageDown')  { d = -10; }
-      if (d !== 0) { ev.preventDefault(); step(d); }   // Left/Right still edit the text
-    });
-    field.addEventListener('wheel', function (ev) {
-      if (document.activeElement !== field) { return; }  // only when the field is selected
-      ev.preventDefault();
-      step((ev.deltaY < 0 ? 1 : -1) * (ev.shiftKey ? 10 : 1));
-    }, { passive: false });
-  }
-  wireField(latField, commitLat, stepLat);
-  wireField(lonField, commitLon, stepLon);
-  wireField(rotField, commitRot, stepRot);
-  wireField(tiltField, commitTilt, stepTilt);
-
-  fmtDecimal.addEventListener('change', function () {
-    if (fmtDecimal.checked) { state.format = 'd'; render(); announce("Decimal degrees."); }
-  });
-  fmtSex.addEventListener('change', function () {
-    if (fmtSex.checked) { state.format = 's'; render(); announce("Sexagesimal degrees, minutes."); }
-  });
-
-  // Coordinate-format radios: each is its OWN tab stop, and Space (not arrows) turns
-  // one on. Tab -> decimal, Tab -> sexagesimal (focus only); Space -> turn on the
-  // focused radio and turn the other off. This is handled explicitly so it never
-  // depends on native radio-group roving/arrow behavior.
-  [fmtDecimal, fmtSex].forEach(function (r) {
-    r.tabIndex = 0;                                   // ensure both are tab stops
-    r.addEventListener('keydown', function (ev) {
-      // Disable the native arrow-key navigation between radios.
-      if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown' ||
-          ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
-        ev.preventDefault();
-        return;
-      }
-      // Space turns on the focused radio (unchecking its sibling in the group).
-      if (ev.key === ' ' || ev.key === 'Spacebar' || ev.code === 'Space') {
-        ev.preventDefault();
-        if (!r.checked) {
-          r.checked = true;                           // unchecks the other radio
-          r.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-      }
-    });
-  });
-
-  showCities.addEventListener('change', function () {
-    state.showCities = showCities.checked;
-    if (!state.showCities) { hoverCity = null; }
-    render();
-    announce(state.showCities ? "Cities shown." : "Cities hidden.");
-  });
-  showFeats.addEventListener('change', function () {
-    state.showFeatures = showFeats.checked;
-    render();
-    announce(state.showFeatures ? "Features shown." : "Features hidden.");
-  });
-
-  // open Google Maps -- verbatim URL pattern from openGoogle() (http -> https)
-  googleBtn.addEventListener('click', function () {
-    const cp = cursorStrings(state.cursorAz, state.cursorAlt);
-    const lonStr = cp.lonValStr + cp.lonDirStr;
-    const latStr = cp.latValStr + cp.latDirStr;
-    const url = "https://maps.google.com/maps?q=" + lonStr + "+" + latStr +
-                "&spn=30.454102,33.222656&t=k&hl=en";
-    window.open(url, 'googleMapPage');
-  });
-
-  // =========================================================================
-  //  Reset (masthead "sim-reset" event) -> exact initial state
-  // =========================================================================
-  document.addEventListener('sim-reset', function () {
-    Object.assign(state, INITIAL);
-    hoverCity = null;
-    render();
-    announceCursor();
-  });
-
-  // =========================================================================
-  //  Live-region announcements
-  // =========================================================================
-  function announce(msg) { srStatus.textContent = msg; }
-  function announceCursor() {
-    const cp = cursorStrings(state.cursorAz, state.cursorAlt);
-    announce("Cursor at latitude " + cp.latValStr + " degrees " + DIR_WORD[cp.latDirStr] +
-             ", longitude " + cp.lonValStr + " degrees " + DIR_WORD[cp.lonDirStr] + ".");
-  }
-
-  // reposition callout if the window resizes (canvas display size changes)
-  window.addEventListener('resize', updateCityCallout);
-
-  // =========================================================================
-  //  Go
-  // =========================================================================
+  addCustomCityToList(name, lat, lon);
+  hoverCity        = CITY_LIST.length -1
+  onCity           = CITY_LIST.length -1
+  updateCityCallout();
+  state.showCities = true;
+  state.cursorAlt  = clamp(lat, -90, 90);
+  state.cursorAz   = lonToAz(lon);
+  syncDualFromState();
+  syncAddPlaceCap();
   render();
 
-})();
+  placeNameField.hidden = true;
+  const msg = `Added ${name}. ${cursorSpoken()} ${cursorInterp()}`;
+  announceLive(srStatus, msg);
+});
+
+// =========================================================================
+//  Pointer
+// =========================================================================
+function pointerToSphere(ev) {
+  const rect = canvas.getBoundingClientRect();
+  const ix   = (ev.clientX - rect.left) * (CW / rect.width);
+  const iy   = (ev.clientY - rect.top)  * (CH / rect.height);
+  return { x: ix - CX, y: iy - CY };
+}
+
+function touchRadiusInCanvasPx() {
+  const rect   = canvas.getBoundingClientRect();
+  const scaleX = rect.width > 0 ? (CW / rect.width) : 1;
+  return TOUCH_CITY_RADIUS_PX * scaleX;
+}
+
+function findCityUnder(spx, spy, radiusPx = MOUSE_CITY_RADIUS_PX) {
+  if (!state.showCities) { return null; }
+
+  const maxDistSq = radiusPx * radiusPx;
+  let bestIdx     = null;
+  let bestDistSq  = maxDistSq;
+
+  for (let i = 0; i < CITY_LIST.length; i++) {
+    const sp = cityScreen(CITY_LIST[i]);
+    if (sp.depth < 0) { continue; }
+    const dx = (CX + spx) - sp.x;
+    const dy = (CY + spy) - sp.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= bestDistSq) {
+      bestDistSq = d2;
+      bestIdx    = i;
+    }
+  }
+  return bestIdx;
+}
+
+function doMoveCursor(spx, spy) {
+  S.setThetaAndPhi(state.thetaDeg, state.phiDeg);
+  const pt = getMouseAltAz(spx, spy);
+  if (pt && pt.alt != null) {
+    state.cursorAz  = pt.az;
+    state.cursorAlt = pt.alt;
+    syncDualFromState();
+    render();
+  }
+}
+
+function doRotate(spx, spy) {
+  let newTheta = R2D * (dragStart.theta - (spx - dragStart.x) / R);
+  let newPhi   = R2D * (dragStart.phi   + (spy - dragStart.y) / R);
+  newTheta     = pMod(newTheta, 360);
+  newPhi       = pMod(newPhi + 180, 360) - 180;
+  if      (newPhi >  90) { newPhi =  90; }
+  else if (newPhi < -90) { newPhi = -90; }
+  state.thetaDeg = newTheta;
+  state.phiDeg   = newPhi;
+  render();
+}
+
+canvas.addEventListener('pointerdown', function (ev) {
+  const sp = pointerToSphere(ev);
+  if (Math.sqrt(sp.x * sp.x + sp.y * sp.y) > R) { return; }
+  pntDown.x = sp.x;
+  pntDown.y = sp.y;
+
+  // Check whether cursor is near to lat-long marker
+  const sp2 = {};
+  S.MHtoS({ alt:  state.cursorAlt * D2R,
+            az:  -state.cursorAz  * D2R }, sp2);
+  if ( (sp.x-sp2.x) * (sp.x-sp2.x) +
+       (sp.y-sp2.y) * (sp.y-sp2.y) >=
+       TOUCH_CITY_RADIUS_PX*TOUCH_CITY_RADIUS_PX )  {
+    keyTarget = 'view';
+    canvas.focus();
+    hoverCity = null;
+    onCity    =   -1;
+  } else  {
+    keyTarget = 'cursor';
+    dot.focus();
+  }
+
+  // On touch screen, show city name if within large radius
+  if (ev.pointerType === 'touch' && state.showCities) {
+    const touchedCity = findCityUnder(sp.x, sp.y, touchRadiusInCanvasPx());
+    if (touchedCity !== null) {
+      hoverCity = touchedCity;
+      onCity    = touchedCity;
+    } else {
+      hoverCity = null;
+      onCity    = -1;
+    }
+    updateCityCallout();
+  }
+
+  // With mouse, show city name if within small radius
+  if (syncToCity && hoverCity !== null)  {
+    const pt = getCityXY( sp.x, sp.y );
+    if ( pt && pt.x != null && pt.y != null )  {
+      onCity    = hoverCity;
+      doMoveCursor(pt.x, pt.y);
+    } else  {
+      hoverCity = null;
+      onCity    = -1;
+    }
+  } else  {
+    onCity      = -1;
+  }
+
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* non-fatal */ }
+  //canvas.focus();
+  ev.preventDefault();
+  if (keyTarget === 'view') {
+    dragMode = 'view';
+    dragStart = {
+      x: sp.x, y: sp.y,
+      theta: state.thetaDeg * D2R, phi: state.phiDeg * D2R
+    };
+  } else {
+    dragMode = 'cursor';
+    doMoveCursor(sp.x, sp.y);
+  }
+
+});
+
+canvas.addEventListener('pointermove', function (ev) {
+  const sp = pointerToSphere(ev);
+  if      (dragMode === 'cursor') {
+    if (hoverCity !== null) dehoverCity();
+    doMoveCursor(sp.x, sp.y);
+  }
+  else if (dragMode === 'view')   { doRotate(sp.x, sp.y); }
+  else {
+    const c = findCityUnder(sp.x, sp.y);
+    if (c !== hoverCity) { hoverCity = c; updateCityCallout(); }
+  }
+});
+
+function endDrag() {
+  if (!dragMode) return;
+  const was = dragMode;
+  dragMode  = null;
+  dragStart = null;
+  if (was === 'cursor') {
+    announceLive(srStatus, cursorSpoken() + ' ' + cursorInterp());
+  } else {
+    announceLive(srStatus, viewSpoken() + ' Looking at a different face of Earth.');
+  }
+  refreshCanvasName();
+}
+
+canvas.addEventListener('pointerup', function (ev) {
+  const sp = pointerToSphere(ev);
+  
+  // If no actual drag occurred, shift location marker to pointer position
+  if ( (sp.x === pntDown.x) && (sp.y === pntDown.y) )  {
+    hoverCity = findCityUnder(sp.x, sp.y, touchRadiusInCanvasPx());
+    if (hoverCity !== null) {
+      onCity   = hoverCity;
+      const pt = getCityXY( sp.x, sp.y );
+      if ( pt && pt.x != null && pt.y != null )  {
+        doMoveCursor(pt.x, pt.y);
+      }
+    } else {
+      onCity = -1;
+      doMoveCursor(sp.x, sp.y);
+    }
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => { dot.focus(); }, 75);
+  }
+  endDrag();
+});
+
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', function () {
+  if (!dragMode && hoverCity !== null) { hoverCity = null; updateCityCallout(); }
+});
+
+// =========================================================================
+//  Keyboard
+// =========================================================================
+function cycleKeyTargetX() {
+  keyTarget = (keyTarget === 'cursor') ? 'view' : 'cursor';
+  const msg =  keyTarget === 'cursor'
+    ? 'Arrow keys now move the location marker.'
+    : 'Arrow keys now rotate the globe.';
+  announceLive(srStatus, msg);
+  refreshCanvasName();
+}
+
+function syncModeButton() {
+  if (!modeToggleBtn) return;
+  const isView = (keyTarget === 'view');
+
+  modeToggleBtn.textContent = isView ? 'CS' : 'PL';
+  modeToggleBtn.classList.toggle('canvas-mode-btn--cs',  isView);
+  modeToggleBtn.classList.toggle('canvas-mode-btn--pl', !isView);
+
+  modeToggleBtn.setAttribute(
+    'aria-label',
+    isView
+      ? 'Drag and arrow-key mode: Celestial sphere (rotate globe). Click to switch to Point location.'
+      : 'Drag and arrow-key mode: Point location (move point location). Click to switch to Celestial sphere.'
+  );
+}
+
+function setKeyTarget(nextTarget) {
+  keyTarget = (nextTarget === 'view') ? 'view' : 'cursor';
+  syncModeButton();
+  const msg = (keyTarget === 'view')
+    ? 'Arrow keys and drag now rotate the globe (Celestial sphere mode).'
+    : 'Arrow keys and drag now move the cursor (Point location mode).';
+  announceLive(srStatus, msg);
+  refreshCanvasName();
+}
+
+function cycleKeyTarget() {
+  setKeyTarget(keyTarget === 'cursor' ? 'view' : 'cursor');
+}
+
+function stepCursor(dLat, dLon, settled) {
+
+  // If on a city, increase step size (if necessary) far enough to leave
+  let alt, lon;
+  if ( hoverCity !== null )  {
+
+    // Step away from city until beyond city limits
+    // (and once more for good luck)
+    let i    = 0;
+    let j    = 0;
+    let c2   = hoverCity;
+    const sp = {};
+    S.setThetaAndPhi(state.thetaDeg, state.phiDeg);
+    while ( ( c2 === hoverCity && i < 100 ) || ( j < 2 ) )  { 
+      alt = clamp(  state.cursorAlt + dLat, -90, 90);
+      lon = azToLon(state.cursorAz) + dLon;
+      lon = ((lon + 180) % 360 + 360) % 360 - 180;
+      state.cursorAlt = alt;
+      state.cursorAz  = lonToAz(lon);
+      S.MHtoS({ alt:  state.cursorAlt * D2R,
+                az:  -state.cursorAz  * D2R }, sp);
+      c2 = findCityUnder(sp.x, sp.y);
+      i++;
+      if ( c2 !== hoverCity )  j++;
+    }
+    hoverCity = null;
+    onCity    =   -1;
+    syncDualFromState();
+
+  // If not starting on a city, either enter a city or just keep stepping
+  } else  {
+
+    let c    = null;
+    const sp = {};
+    S.MHtoS({ alt:  state.cursorAlt * D2R,
+              az:  -state.cursorAz  * D2R }, sp);
+    c = findCityUnder(sp.x, sp.y);
+    // Enter city
+    if (c !== null) {
+      hoverCity = c;
+      onCity    = hoverCity;
+      updateCityCallout();
+      const pt  = getCityXY( sp.x, sp.y );
+      if ( pt && pt.x != null && pt.y != null )  {
+        doMoveCursor(pt.x, pt.y);
+      }
+    // Step along your way
+    } else  {
+      alt = clamp(  state.cursorAlt + dLat, -90, 90);
+      lon = azToLon(state.cursorAz) + dLon;
+      lon = ((lon + 180) % 360 + 360) % 360 - 180;
+      state.cursorAlt = alt;
+      state.cursorAz  = lonToAz(lon);
+      syncDualFromState();
+    }
+  }
+  render();
+  //const msg = cursorSpoken() + ' ' + cursorInterp();
+  if ( cityBulletin != '' )  {
+    const msg = cursorSpoken() + cityBulletin + ' ' + cursorInterp();
+    cityBulletin = '';
+    canvas.focus();
+    if (settled) announceSettled(srStatus, msg);
+    else         announceLive   (srStatus, msg);
+  }
+}
+
+function stepView(dTheta, dPhi, settled) {
+  state.thetaDeg = pMod(state.thetaDeg + dTheta, 360);
+  state.phiDeg   = clamp(state.phiDeg + dPhi, -90, 90);
+  render();
+  const msg = viewSpoken() + ' Looking at a different face of Earth.';
+  if (settled) announceSettled(srStatus, msg);
+  else announceLive(srStatus, msg);
+}
+
+function handleCleanKeys(ev) {
+  if (!urlClean) return false;
+  switch (ev.key) {
+    case 'r': case 'R':
+      ev.preventDefault();
+      reset();
+      return true;
+    case '1': case '!':
+      ev.preventDefault();
+      state.showCities = !state.showCities;
+      if (!state.showCities) hoverCity = null;
+      render();
+      announceLive(srStatus,
+        state.showCities ? 'Cities shown.' : 'Cities hidden.');
+      return true;
+    case '2': case '@':
+      ev.preventDefault();
+      state.showFeatures = !state.showFeatures;
+      render();
+      announceLive(srStatus,
+        state.showFeatures ? 'Features shown.' : 'Features hidden.');
+      return true;
+    case '-': case '_':
+      ev.preventDefault();
+      stepCursor(-keyAccel(ev, 1), 0, false);
+      return true;
+    case '+': case '=':
+      ev.preventDefault();
+      stepCursor(keyAccel(ev, 1), 0, false);
+      return true;
+    default:
+      return false;
+  }
+}
+
+dot.addEventListener('keydown', function (ev) {
+  if (handleCleanKeys(ev)) return;
+
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    cycleKeyTarget();
+    return;
+  }
+
+  const step = keyAccel(ev, VIEW_STEP);
+  const held = ev.repeat;
+  let   used = true;
+
+  switch (ev.key) {
+    case 'ArrowUp':    case 'w': case 'W': stepCursor( step,     0, held); break;
+    case 'ArrowDown':  case 's': case 'S': stepCursor(-step,     0, held); break;
+    case 'ArrowRight': case 'd': case 'D': stepCursor(    0,  step, held); break;
+    case 'ArrowLeft':  case 'a': case 'A': stepCursor(    0, -step, held); break;
+    case 'PageUp':                         stepCursor(   10,     0, held); break;
+    case 'PageDown':                       stepCursor(  -10,     0, held); break;
+    default: used = false;
+  }
+  if (used) ev.preventDefault();
+});
+
+canvas.addEventListener('keydown', function (ev) {
+  if (handleCleanKeys(ev)) return;
+
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    cycleKeyTarget();
+    return;
+  }
+
+  const step = keyAccel(ev, VIEW_STEP);
+  const held = ev.repeat;
+  let   used = true;
+
+  if (keyTarget === 'view') {
+    switch (ev.key) {
+      case 'ArrowLeft':  case 'a': case 'A': stepView( step, 0, held); break;
+      case 'ArrowRight': case 'd': case 'D': stepView(-step, 0, held); break;
+      case 'ArrowUp':    case 'w': case 'W': stepView(0, -step, held); break;
+      case 'ArrowDown':  case 's': case 'S': stepView(0,  step, held); break;
+      default: used = false;
+    }
+  } else {
+    switch (ev.key) {
+      case 'ArrowUp':    case 'w': case 'W': stepCursor( step,     0, held); break;
+      case 'ArrowDown':  case 's': case 'S': stepCursor(-step,     0, held); break;
+      case 'ArrowRight': case 'd': case 'D': stepCursor(    0,  step, held); break;
+      case 'ArrowLeft':  case 'a': case 'A': stepCursor(    0, -step, held); break;
+      case 'PageUp':                         stepCursor(   10,     0, held); break;
+      case 'PageDown':                       stepCursor(  -10,     0, held); break;
+      default: used = false;
+    }
+  }
+  if (used) ev.preventDefault();
+});
+
+if (modeToggleBtn) {
+  modeToggleBtn.addEventListener('click', function () {
+    cycleKeyTarget();
+  });
+}
+
+// =========================================================================
+//  Format radios / checkboxes / Google Maps
+// =========================================================================
+function applyFormat(fmt) {
+  state.format = fmt;
+  syncCoordInputMode();
+//setFormatReadOnly(fmt === 's');
+  syncDualFromState();
+  render();
+  announceLive(srStatus,
+    (fmt === 'd' ? 'Decimal degrees. ' : 'Sexagesimal degrees and arcminutes. ') +
+    cursorSpoken());}
+
+function syncCoordInputMode() {
+  const mode = (state.format === 's') ? 'text' : 'decimal';
+  if (latDual && latDual.numberInput) {
+    latDual.numberInput.setAttribute('inputmode', mode);
+  }
+  if (lonDual && lonDual.numberInput) {
+    lonDual.numberInput.setAttribute('inputmode', mode);
+  }
+}
+
+fmtDecimal.addEventListener('change', function () {
+  if (fmtDecimal.checked) applyFormat('d');
+});
+fmtSex.addEventListener('change', function () {
+  if (fmtSex.checked) applyFormat('s');
+});
+
+[fmtDecimal, fmtSex].forEach(function (r) {
+  r.tabIndex = 0;
+  r.addEventListener('keydown', function (ev) {
+    if (ev.key === 'ArrowUp'   || ev.key === 'ArrowDown' ||
+        ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      return;
+    }
+    if (ev.key === ' ' || ev.key === 'Spacebar' || ev.code === 'Space') {
+      ev.preventDefault();
+      if (!r.checked) {
+        r.checked = true;
+        r.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  });
+});
+
+showCities.addEventListener('change', function () {
+  state.showCities = showCities.checked;
+  if (!state.showCities) { hoverCity = null; }
+  render();
+  if (!urlClean) refreshCanvasName();
+});
+addCity.addEventListener('click', function () {
+  if ( placeNameField.hidden === true )  { 
+    placeNameField.hidden = false;
+    placeNameInput.value  = '';
+    placeLatInput.value   = '';
+    placeLonInput.value   = '';
+    addPlaceBtn.disabled  = true;
+    placeNameInput.focus();
+  } else  {
+    placeNameField.hidden = true;
+  }
+});
+showFeats.addEventListener('change', function () {
+  state.showFeatures = showFeats.checked;
+  render();
+  if (!urlClean) refreshCanvasName();
+});
+
+googleBtn.addEventListener('click', function () {
+  // Show region under location marker or selected city
+  let latDeg, lonDeg, url=`https://www.google.com/maps/search/?api=1&query=`;
+
+  if (onCity !== -1 && CITY_LIST[onCity]) {
+    const city = CITY_LIST[onCity];
+    latDeg = city.lat.deg + city.lat.min / 60;
+    lonDeg = city.lon.deg + city.lon.min / 60;
+    if (city.lat.dir === 'S') latDeg = -latDeg;
+    if (city.lon.dir === 'W') lonDeg = -lonDeg;
+  } else {
+    latDeg = state.cursorAlt;
+    lonDeg = azToLon(state.cursorAz);
+  }
+
+  const coordQuery = encodeURIComponent(`${latDeg.toFixed(5)},${lonDeg.toFixed(5)}`);
+  url += `${coordQuery}`;
+  
+  /* This map call version collapsed the map side panel initially for desktops, but 
+     this was an unofficial fix (using embed), and on phones it made an interactive 
+     menu interrupt the process before the image appeared asking the user where they 
+     were trying to go and offering lots of "helpful" travel information.            */
+  /*
+  let cp, city, lat, lon, url='https://maps.google.com/maps?t=k&output=embed&q=loc:';
+  if (onCity === -1)  {
+    cp   = cursorStrings(state.cursorAz, state.cursorAlt, 5);
+    lon  = cp.lonValStr + cp.lonDirStr;
+    lat  = cp.latValStr + cp.latDirStr;
+    url  = 'https://maps.google.com/maps?t=k&q=loc:';  // output=embed fails if no image
+    url += lon + '+' + lat;
+  } else  {
+    city = CITY_LIST[onCity];
+    lon  = ( city.lon.dir === 'E' ? '' : '-' ) + ( city.lon.deg + city.lon.min / 60 );
+    lat  = ( city.lat.dir === 'N' ? '' : '-' ) + ( city.lat.deg + city.lat.min / 60 );
+    url += lat + '+' + lon;
+  }
+  */
+  window.open(url, 'Map');
+  
+});
+
+// =========================================================================
+//  URL state
+// =========================================================================
+function updateURL() {
+  const theta = Math.round(pMod(state.thetaDeg, 360));
+  const phi   = Math.round(     state.phiDeg);
+  const lat   = Number(legToFixed(        state.cursorAlt, 1));
+  const lon   = Number(legToFixed(azToLon(state.cursorAz), 1));
+  const fmt   =  state.format;
+  const lb1   = +state.showCities;
+  const lb2   = +state.showFeatures;
+
+  let s0 = 'Longitude-Latitude-Demo/index.html';
+  s0    += '?theta=' + theta + '&phi=' + phi;
+  s0    += '&lat=' + lat + '&lon=' + lon;
+  s0    += '&fmt=' + fmt;
+  s0    += '&labels=\[' + lb1 + ',' + lb2 + '\]';
+
+  if ( customCities.length > 0 )  {
+    let i;
+    s0  += '&places=[' ;
+    for (i = 0; i < customCities.length; i++)  {
+      if (i != 0 )  { s0 += ','; }
+      s0 += '[' + JSON.stringify(customCities[i].name) + ','
+                + JSON.stringify(customCities[i].lat)  + ','
+                + JSON.stringify(customCities[i].lon)  + ']'
+    }
+    s0 += ']';
+  }
+
+  window.stateURL = s0;
+}
+
+function applyURL() {
+  document.getElementById('canvas-more-keys').style.display = 'none';
+
+  const urlParams = Object.fromEntries(new URLSearchParams(window.location.search));
+  if (Object.keys(urlParams).length === 0) return;
+
+  if ((urlParams.theta !== undefined) && (!Number.isNaN(Number(urlParams.theta)))) {
+    state.thetaDeg = Math.round(pMod(Number(urlParams.theta), 360));
+  }
+  if ((urlParams.phi !== undefined) && (!Number.isNaN(Number(urlParams.phi)))) {
+    state.phiDeg = Math.round(clamp(Number(urlParams.phi), -90, 90));
+  }
+  if ((urlParams.lat !== undefined) && (!Number.isNaN(Number(urlParams.lat)))) {
+    state.cursorAlt = clamp(Number(urlParams.lat), -90, 90);
+  }
+  if ((urlParams.lon !== undefined) && (!Number.isNaN(Number(urlParams.lon)))) {
+    let g = Number(urlParams.lon);
+    g = ((g + 180) % 360 + 360) % 360 - 180;
+    state.cursorAz = lonToAz(g);
+  }
+  if (urlParams.fmt === 'd' || urlParams.fmt === 's') {
+    state.format = urlParams.fmt;
+  }
+  if (urlParams.labels !== undefined) {
+    try {
+      const arr = JSON.parse(urlParams.labels);
+      if (Array.isArray(arr) && arr.length === 2) {
+        if (arr[0] === 0 || arr[0] === 1) state.showCities   = !!arr[0];
+        if (arr[1] === 0 || arr[1] === 1) state.showFeatures = !!arr[1];
+      }
+    } catch (e) { /* ignore */ }
+  }
+  if (urlParams.places !== undefined) {
+    try {
+      let newPlace, i, j;
+      const arr2 = JSON.parse(urlParams.places);
+      if (Array.isArray(arr2)) {
+        for (i = 0; i < MAX_CUSTOM_CITIES; i++)  {
+          newPlace = true;
+          if ( arr2[i].length == 3 )  {
+            if ( customCities !== undefined )  { 
+              for (j = 0; j < customCities.length; j++)  {
+                if ( (arr2[i][0] == customCities[j].name) ||
+                     (arr2[i][1] == customCities[j].lat)  ||
+                     (arr2[i][2] == customCities[j].lon) )  {
+                  newPlace = false;
+                  j = customCities.length;
+                }
+              }
+            }
+            if (newPlace)  {
+              addCustomCityToList( arr2[i][0], arr2[i][1], arr2[i][2] );
+            }
+          }  
+        }  
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+//setFormatReadOnly(state.format === 's');
+  syncDualFromState();
+
+  let clean = false;
+  try {
+    clean = (urlParams.clean !== undefined) && (JSON.parse(urlParams.clean) == true);
+  } catch (e) { /* ignore */ }
+
+  if (clean) {
+    urlClean = true;
+    document.getElementById('mode-toggle-btn').style.display  = 'none';
+    document.getElementById('canvas-more-keys').style.display = 'block';
+    document.getElementById('point-panel').style.display      = 'none';
+    document.querySelectorAll('.app-layout').forEach((el) => {
+      el.style.display        = 'flex';
+      el.style.justifyContent = 'center';
+    });
+    globeHelp.textContent = HELP_CLEAN;
+
+    const oldSkipLink = document.querySelector('.sr-only-focusable');
+    if (oldSkipLink) {
+      const newSkipLink       = oldSkipLink.cloneNode(true);
+      newSkipLink.textContent = 'Skip to Keyboard Navigation';
+      newSkipLink.setAttribute('href', '#canvas-more-keys');
+      newSkipLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        const gearBtn = document.getElementById('canvas-more-keys');
+        if (gearBtn) gearBtn.focus();
+      });
+      oldSkipLink.parentNode.replaceChild(newSkipLink, oldSkipLink);
+    }
+  }
+}
+
+function reset() {
+  state.thetaDeg     = INIT_THETA;
+  state.phiDeg       = INIT_PHI;
+  state.cursorAz     = lonToAz(INIT_LON);
+  state.cursorAlt    = INIT_LAT;
+  state.format       = 'd';
+//syncCoordInputMode();
+  state.showCities   = false;
+  state.showFeatures = false;
+  keyTarget          = 'cursor';
+  syncModeButton();
+  hoverCity          = null;
+//setFormatReadOnly(false);
+  syncDualFromState();
+  applyURL();
+  syncCoordInputMode();
+  render();
+  announceLive(srStatus,
+    'View reset. ' + cursorSpoken() + ' ' + cursorInterp());
+}
+
+document.getElementById('canvas-more-keys').addEventListener('click',
+  () => descMoreKeys(urlClean));
+document.getElementById('closeKeyNavBtn').addEventListener('click',
+  () => hideMoreKeys());
+
+document.addEventListener('sim-reset', reset);
+
+window.addEventListener('resize', updateCityCallout);
+
+// =========================================================================
+//  Start
+// =========================================================================
+loadAssets();
+applyURL();
+syncCoordInputMode();
+syncDualFromState();
+syncModeButton();
+//setFormatReadOnly(state.format === 's');
+render();
+refreshCanvasName();
+announceLive(srStatus, cursorSpoken() + ' ' + cursorInterp());
