@@ -5,7 +5,7 @@
 
    Contains precession and sidereal rotation matrices,
    coastline mask (`buildShorePath`), and night-side terminator
-   (`buildNightSide`). Coastline polygons come from `kl-unl-earth-shores.js`.
+   (`buildNightSide`). Coastline polygons come from `kl-unl-earth-shores-lo.js`.
 
    Scratch matrices on instance `c`:
      p0..p8  — precession (obliquity-aware)
@@ -19,13 +19,13 @@
    Earth drawn by a sphere of its own (large globe, e.g. Longitude-Latitude):
    {@link drawShorePolygons} strokes outlines; `fillShorePolygons` (defined in
    `kl-unl-celestial-sphere.js`, re-exported here) fills land. Data: coarse
-   `EARTH_SHORES_LO` (`kl-unl-earth-shores.js`) or high-resolution
+   `EARTH_SHORES_LO` (`kl-unl-earth-shores-lo.js`) or high-resolution
    `EARTH_SHORES_HI` (`kl-unl-earth-shores-hi.js`).
    =========================================================================== */
 
 import { pMod }            from './kl-unl-utils.js';
 import { D2R, PI, TWO_PI } from './kl-unl-celestial-sphere.js';
-import { EARTH_SHORES_LO } from './kl-unl-earth-shores.js';
+import { EARTH_SHORES_LO } from './kl-unl-earth-shores-lo.js';
 
 export { fillShorePolygons } from './kl-unl-celestial-sphere.js';
 

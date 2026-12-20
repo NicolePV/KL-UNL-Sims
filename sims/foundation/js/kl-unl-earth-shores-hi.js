@@ -3,7 +3,7 @@
 // plus Great Lakes (ne_50m_lakes) and Amazon River (ne_50m_rivers_lake_centerlines).
 // Free vector and raster map data @ naturalearthdata.com — retrieved 2026-12-05.
 // High resolution for a large globe (Longitude-Latitude); same frame as the coarse
-// EARTH_SHORES_LO in kl-unl-earth-shores.js, which small globes inside a sphere use.
+// EARTH_SHORES_LO in kl-unl-earth-shores-lo.js, which small globes inside a sphere use.
 // Polygons are sorted by vertex count, largest first (drawShorePolygons opts.limit).
 // Generator scripts: Longitude-Latitude-Demo/images/maps/ (they write EARTH_SHORES;
 // rename the export to EARTH_SHORES_HI when regenerating).

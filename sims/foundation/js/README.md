@@ -26,7 +26,7 @@ common functions, and set up MathJax for displayed equations.
        drawShorePolygons strokes coastlines / rivers on a large globe drawn by
        its own sphere, with optional limit on the polygon count;
        fillShorePolygons re-exported from kl-unl-celestial-sphere.js)
-    * Earth coastlines (coarse):        kl-unl-earth-shores.js     (EARTH_SHORES_LO, AS GlobeComponent)
+    * Earth coastlines (coarse):        kl-unl-earth-shores-lo.js  (EARTH_SHORES_LO, AS GlobeComponent)
     * Earth coastlines (high res):      kl-unl-earth-shores-hi.js  (EARTH_SHORES_HI, EARTH_INLAND_WATER)
     * International Date Line:          kl-unl-earth-idl.js        (IDL)
     * Constellations:                   kl-unl-zodiacal-constellations.js
