@@ -83,7 +83,7 @@ const ART = {
   globeWater:    { src: 'images/globe-water.svg',         w:  80,    h:  80,   ox:  40,    oy:  40    },
   globeLand:     { src: 'images/globe-land.svg',          w:  80,    h:  80,   ox:  40,    oy:  40    },
   observerDot:   { src: 'images/observer-dot_green.png',  w:   8.5,  h:   8.5, ox:   4.25, oy:   4.25 },
-  stickfigure:   { src: '../foundation/images/fox02.png', ...FOX_ART }
+  stickfigure:   { src: '../foundation/images/fox.png', ...FOX_ART }
 };
 
 function loadArt() {

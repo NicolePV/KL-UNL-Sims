@@ -238,7 +238,7 @@ const ART = {
   sphereOutside:  { src: 'images/67.svg',    w: 200,    h: 200,    ox: 100,    oy: 100    },
   sphereOutside2: { src: 'images/65.svg',    w: 200,    h: 200,    ox: 100,    oy: 100    },
 //stickman:       { src: 'images/59.svg',    w:   9.2,  h:  21.65, ox:   4.6,  oy:  20.65 }
-  stickman:       { src: '../foundation/images/fox02.png', ...FOX_ART }
+  stickman:       { src: '../foundation/images/fox.png', ...FOX_ART }
 };
 
 let artReady = false;

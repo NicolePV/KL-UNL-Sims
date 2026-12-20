@@ -299,7 +299,7 @@ class App {
     this.imgFox.onload       = done; this.imgFox.onerror       = done;
     this.imgStar.src         = 'images/star.png';
     this.imgStarHover.src    = 'images/star-hover.png';
-    this.imgFox.src          = '../foundation/images/fox02.png';
+    this.imgFox.src          = '../foundation/images/fox.png';
     this.starHovered = false;
   }
 
