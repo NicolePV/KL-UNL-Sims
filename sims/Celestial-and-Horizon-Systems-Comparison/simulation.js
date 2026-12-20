@@ -34,7 +34,7 @@ import {
 
 import { DualControl } from '../foundation/js/kl-unl-dual-control.js';
 
-import { EARTH_SHORES_LO } from '../foundation/js/kl-unl-earth-shores.js';
+import { EARTH_SHORES_LO } from '../foundation/js/kl-unl-earth-shores-lo.js';
 
 logAct('INIT_celestialhorizon');
 
