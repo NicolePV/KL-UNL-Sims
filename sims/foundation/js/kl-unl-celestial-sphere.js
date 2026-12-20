@@ -18,7 +18,7 @@
      m0..m8  — celestial → world (observer latitude + local sidereal time)
      b0..b8  — celestial → screen (a · m composite)
 
-   Also exports `Circle`, `Line`, `Cone`, full `CSObject` (Flash `7 CS Objects.as`),
+   Also exports `Circle`, `Line`, `ShadedBand`, `Cone`, full `CSObject` (Flash `7 CS Objects.as`),
    and a lighter `SphereObject` kept for existing absolute-only callers.
 
    Angle conventions:
@@ -1216,6 +1216,314 @@ export class Line {
 }
 
 /**
+ * Shaded band between two parallels: a declination band (celestial) or an
+ * altitude band (horizon). Port of `11 CS Shaded Bands.as` (`CSShadedBandClass`).
+ *
+ * `buildPaths()` returns the band's screen silhouette as `Path2D`s in a
+ * 100-unit space centered on the sphere; scale by `sphere.c.r / 100` to draw.
+ * The AS masked a linked art clip with these shapes, so each sim fills them
+ * with its own flat color or gradient:
+ *   front       — fill mask, front half (AS `_frontMaskMC`, layer `_fISF`)
+ *   back        — fill mask, back half  (AS `_backMaskMC`,  layer `_bISF`)
+ *   frontBorder — bounding parallels only, front (AS `_frontBorderMC`)
+ *   backBorder  — bounding parallels only, back  (AS `_backBorderMC`)
+ * The masks also follow the sphere's limb; stroke the border paths, not the
+ * masks, to outline the band as the AS did.
+ */
+export class ShadedBand {
+  /**
+   * @param {CelestialSphere} sphere - Parent projection engine (reads `sphere.c`).
+   * @param {{color?: string, alpha?: number}} [style] - Flat fill style for sims
+   *   that use it: `color` as '#rrggbb', `alpha` 0–1. Not drawn by this class.
+   * @param {object} [params] - Band definition; see `setParameters`.
+   */
+  constructor(sphere, style, params) {
+    this.sphere     = sphere;
+    /** @type {object} Band orientation matrix k0..k8 (AS `_c`). */
+    this.c          = {};
+    this.visible    = true;
+    this.showBorder = false;
+    this.color      = '#ffffff';
+    this.alpha      = 1;
+    this.bThick     = 0;
+    this.bColor     = '#000000';
+    this.bAlpha     = 1;
+    this.minStep    = SXTH_PI;
+    /** @type {number} 0 = horizon (altitude band), 1 = celestial (declination band). */
+    this.sys        = 1;
+    this.beta       = 0;
+    this.tilt       = 0;
+    this.lambda1    = 0;
+    this.lambda2    = 0;
+    /** @type {number} 1 when that edge is a pole (|parallel| >= 90°), else 0. */
+    this.type1      = 0;
+    this.type2      = 0;
+    this.noDef      = true;
+    if (style) {
+      if (style.color !== undefined) this.color = style.color;
+      if (style.alpha !== undefined) this.alpha = style.alpha;
+    }
+    if (params) this.setParameters(params);
+    else        this.doK();
+  }
+
+  /**
+   * Border stroke style, used only when `showBorder` is true.
+   * @param {number} [t]   - Stroke thickness in screen pixels.
+   * @param {string} [col] - Stroke color, '#rrggbb'.
+   * @param {number} [a]   - Alpha 0–1.
+   */
+  setBorderStyle(t, col, a) {
+    if (t   !== undefined) this.bThick = t;
+    if (col !== undefined) this.bColor = col;
+    if (a   !== undefined) this.bAlpha = a;
+  }
+
+  /**
+   * Define the band. Either form; anything else leaves the band undefined
+   * (`buildPaths` returns null).
+   *   celestial: `{dec1, dec2, ra?, tilt?}` — RA in hours, angles in degrees
+   *   horizon:   `{alt1, alt2, az?,  tilt?}` — degrees
+   * `tilt` (0–180°) tips the band's pole away from the NCP (or zenith)
+   * toward `ra` (or `az`); e.g. `{dec1: -5.1, dec2: 5.1, tilt: 23.4}` is the
+   * Moon's band about the ecliptic. Edges at or beyond ±90° become poles.
+   * @param {object} arg
+   */
+  setParameters(arg) {
+    const edge = v => (v <= -90) ? [-HALF_PI, 1] : (v >= 90) ? [HALF_PI, 1] : [v * D2R, 0];
+    let e1, e2;
+    if (arg && arg.dec1 != null && arg.dec2 != null) {
+      this.sys  = 1;
+      this.beta = (arg.ra != null) ? H2R * pMod(arg.ra, 24) : 0;
+      e1 = edge(arg.dec1);
+      e2 = edge(arg.dec2);
+    } else if (arg && arg.alt1 != null && arg.alt2 != null) {
+      this.sys  = 0;
+      this.beta = (arg.az != null) ? D2R * pMod(-arg.az, 360) : 0;
+      e1 = edge(arg.alt1);
+      e2 = edge(arg.alt2);
+    }
+    if (e1) {
+      this.tilt = (arg.tilt == null) ? 0
+                : (arg.tilt <   0)   ? 0
+                : (arg.tilt > 180)   ? PI
+                :  arg.tilt * D2R;
+      [this.lambda1, this.type1] = e1;
+      [this.lambda2, this.type2] = e2;
+      this.noDef = false;
+    } else {
+      this.noDef = true;
+    }
+    if (this.lambda1 > this.lambda2) {
+      let t = this.lambda2; this.lambda2 = this.lambda1; this.lambda1 = t;
+      t     = this.type2;   this.type2   = this.type1;   this.type1   = t;
+    }
+    this.doK();
+  }
+
+  /**
+   * Build band orientation matrix `k*` from `tilt` and `beta`.
+   */
+  doK() {
+    const st = Math.sin(this.tilt), ct = Math.cos(this.tilt);
+    const sb = Math.sin(this.beta), cb = Math.cos(this.beta);
+    const c  = this.c;
+    c.k0 = cb; c.k1 = -sb * ct; c.k2 =  sb * st;
+    c.k3 = sb; c.k4 =  cb * ct; c.k5 = -cb * st;
+    c.k7 = st; c.k8 =  ct;
+  }
+
+  /**
+   * Build the silhouette paths for the current view (AS `update`).
+   * @returns {{front: Path2D, back: Path2D, frontBorder: Path2D, backBorder: Path2D}|null}
+   *   null when hidden or undefined.
+   */
+  buildPaths() {
+    if (!this.visible || this.noDef) return null;
+    const tc = this.c, pc = this.sphere.c, s = 100 / pc.r;
+    let v0, v1, v2, v3, v4, v5, v6, v7, v8;
+    if (this.sys === 0) {
+      v0 = s * (pc.a0 * tc.k0 + pc.a1 * tc.k3);
+      v1 = s * (pc.a0 * tc.k1 + pc.a1 * tc.k4);
+      v2 = s * (pc.a0 * tc.k2 + pc.a1 * tc.k5);
+      v3 = s * (pc.a3 * tc.k0 + pc.a4 * tc.k3);
+      v4 = s * (pc.a3 * tc.k1 + pc.a4 * tc.k4 + pc.a5 * tc.k7);
+      v5 = s * (pc.a3 * tc.k2 + pc.a4 * tc.k5 + pc.a5 * tc.k8);
+      v6 = s * (pc.a6 * tc.k0 + pc.a7 * tc.k3);
+      v7 = s * (pc.a6 * tc.k1 + pc.a7 * tc.k4 + pc.a8 * tc.k7);
+      v8 = s * (pc.a6 * tc.k2 + pc.a7 * tc.k5 + pc.a8 * tc.k8);
+    } else {
+      v0 = s * (pc.b0 * tc.k0 + pc.b1 * tc.k3);
+      v1 = s * (pc.b0 * tc.k1 + pc.b1 * tc.k4 + pc.b2 * tc.k7);
+      v2 = s * (pc.b0 * tc.k2 + pc.b1 * tc.k5 + pc.b2 * tc.k8);
+      v3 = s * (pc.b3 * tc.k0 + pc.b4 * tc.k3);
+      v4 = s * (pc.b3 * tc.k1 + pc.b4 * tc.k4 + pc.b5 * tc.k7);
+      v5 = s * (pc.b3 * tc.k2 + pc.b4 * tc.k5 + pc.b5 * tc.k8);
+      v6 = s * (pc.b6 * tc.k0 + pc.b7 * tc.k3);
+      v7 = s * (pc.b6 * tc.k1 + pc.b7 * tc.k4 + pc.b8 * tc.k7);
+      v8 = s * (pc.b6 * tc.k2 + pc.b7 * tc.k5 + pc.b8 * tc.k8);
+    }
+    const { cos, sin, asin, atan2, sqrt } = Math;
+    const minStep = this.minStep;
+    const cl1 = cos(this.lambda1), sl1 = sin(this.lambda1);
+    const cl2 = cos(this.lambda2), sl2 = sin(this.lambda2);
+    const fmc  = new Path2D(), bmc  = new Path2D();
+    const fbmc = new Path2D(), bbmc = new Path2D();
+
+    // Arc along the sphere's limb between screen angles t1 and t2.
+    function perimeterArcs(t1, t2, dir, mc1, mc2) {
+      let arc = (dir === 1) ? pMod(t2 - t1, TWO_PI) : pMod(t1 - t2, TWO_PI);
+      const doMoveTo = (arc === 0);
+      if (doMoveTo) arc = TWO_PI;
+      const n    = Math.ceil(arc / minStep);
+      const step = (dir === 1 ? arc : -arc) / n;
+      const half = step / 2, cr = 100 / cos(half);
+      if (doMoveTo) {
+        mc1.moveTo(100 * cos(t1), 100 * sin(t1));
+        mc2.moveTo(100 * cos(t1), 100 * sin(t1));
+      }
+      let aA = t1 + step, cA = aA - half;
+      for (let i = 0; i < n; i++) {
+        const ax = 100 * cos(aA), ay = 100 * sin(aA);
+        const cx = cr  * cos(cA), cy = cr  * sin(cA);
+        mc1.quadraticCurveTo(cx, cy, ax, ay);
+        mc2.quadraticCurveTo(cx, cy, ax, ay);
+        aA += step; cA += step;
+      }
+    }
+    // Arc along one bounding parallel (cos / sin of its latitude: cl, sl).
+    function sphericalArc(g1, g2, cl, sl, dir, mc, bmcArc) {
+      let arc = (dir === 1) ? pMod(g2 - g1, TWO_PI) : pMod(g1 - g2, TWO_PI);
+      const doMoveTo = (arc === 0);
+      if (doMoveTo) arc = TWO_PI;
+      const n    = Math.ceil(arc / minStep);
+      const step = (dir === 1 ? arc : -arc) / n;
+      const half = step / 2, cRad = 1 / cos(half);
+      let iax = cos(g1), iay = sin(g1);
+      let ax  = cl * (v0 * iax + v1 * iay) + sl * v2;
+      let ay  = cl * (v3 * iax + v4 * iay) + sl * v5;
+      if (doMoveTo) mc.moveTo(ax, ay);
+      bmcArc.moveTo(ax, ay);
+      let aA = g1 + step, cA = aA - half;
+      for (let i = 0; i < n; i++) {
+        iax = cos(aA); iay = sin(aA);
+        const icx = cRad * cos(cA), icy = cRad * sin(cA);
+        ax = cl * (v0 * iax + v1 * iay) + sl * v2;
+        ay = cl * (v3 * iax + v4 * iay) + sl * v5;
+        const cx = cl * (v0 * icx + v1 * icy) + sl * v2;
+        const cy = cl * (v3 * icx + v4 * icy) + sl * v5;
+        mc.quadraticCurveTo(cx, cy, ax, ay);
+        bmcArc.quadraticCurveTo(cx, cy, ax, ay);
+        aA += step; cA += step;
+      }
+    }
+
+    // Classify each parallel: 0 = crosses the limb, 1 = wholly in front,
+    // 2 = wholly behind. For 0, gD / gA are its descending / ascending limb
+    // crossings (parallel angle) and tD / tA the same points as screen angles.
+    let startX = null, startY = null;
+    let loc1, loc2, gD1, gA1, tD1, tA1, gD2, gA2, tD2, tA2, x, y, j, t, sj;
+    let A = cl1 * sqrt(v6 * v6 + v7 * v7);
+    if (A === 0) loc1 = (sl1 * v8 < 0) ? 2 : 1;
+    else {
+      sj = -sl1 * v8 / A;
+      if      (sj <= -1) loc1 = 1;
+      else if (sj >=  1) loc1 = 2;
+      else {
+        loc1 = 0; j = asin(sj); t = atan2(v6, v7);
+        if (cos(j) < 0) { gD1 = j - t;      gA1 = PI - j - t; }
+        else            { gD1 = PI - j - t; gA1 = j - t;      }
+        x = cos(gD1); y = sin(gD1);
+        tD1 = atan2(cl1 * (v3 * x + v4 * y) + sl1 * v5,
+                    cl1 * (v0 * x + v1 * y) + sl1 * v2);
+        x = cos(gA1); y = sin(gA1);
+        startX = cl1 * (v0 * x + v1 * y) + sl1 * v2;
+        startY = cl1 * (v3 * x + v4 * y) + sl1 * v5;
+        tA1 = atan2(startY, startX);
+      }
+    }
+    A = cl2 * sqrt(v6 * v6 + v7 * v7);
+    if (A === 0) loc2 = (sl2 * v8 < 0) ? 2 : 1;
+    else {
+      sj = -sl2 * v8 / A;
+      if      (sj <= -1) loc2 = 1;
+      else if (sj >=  1) loc2 = 2;
+      else {
+        loc2 = 0; j = asin(sj); t = atan2(v6, v7);
+        if (cos(j) < 0) { gD2 = j - t;      gA2 = PI - j - t; }
+        else            { gD2 = PI - j - t; gA2 = j - t;      }
+        x = cos(gD2); y = sin(gD2);
+        tD2 = atan2(cl2 * (v3 * x + v4 * y) + sl2 * v5,
+                    cl2 * (v0 * x + v1 * y) + sl2 * v2);
+        x = cos(gA2); y = sin(gA2);
+        if (startX == null) {
+          startX = cl2 * (v0 * x + v1 * y) + sl2 * v2;
+          startY = cl2 * (v3 * x + v4 * y) + sl2 * v5;
+          tA2 = atan2(startY, startX);
+        } else {
+          tA2 = atan2(cl2 * (v3 * x + v4 * y) + sl2 * v5,
+                      cl2 * (v0 * x + v1 * y) + sl2 * v2);
+        }
+      }
+    }
+    const moveStart = () => {
+      fmc.moveTo(startX, startY);  bmc.moveTo(startX, startY);
+      fbmc.moveTo(startX, startY); bbmc.moveTo(startX, startY);
+    };
+    const type1 = this.type1, type2 = this.type2;
+
+    if (loc1 === 0 && loc2 === 0) {
+      moveStart();
+      perimeterArcs(tA1, tA2, 1, fmc, bmc);
+      sphericalArc(gA2, gD2, cl2, sl2,  1, fmc, fbmc);
+      sphericalArc(gA2, gD2, cl2, sl2, -1, bmc, bbmc);
+      perimeterArcs(tD2, tD1, 1, fmc, bmc);
+      sphericalArc(gD1, gA1, cl1, sl1, -1, fmc, fbmc);
+      sphericalArc(gD1, gA1, cl1, sl1,  1, bmc, bbmc);
+    } else if (loc1 === 0 && loc2 === 1) {
+      moveStart();
+      sphericalArc(gA1, gD1, cl1, sl1,  1, fmc, fbmc);
+      sphericalArc(gA1, gD1, cl1, sl1, -1, bmc, bbmc);
+      perimeterArcs(tD1, tA1, -1, fmc, bmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2, -1, fmc, fbmc);
+    } else if (loc1 === 0 && loc2 === 2) {
+      moveStart();
+      sphericalArc(gA1, gD1, cl1, sl1,  1, fmc, fbmc);
+      sphericalArc(gA1, gD1, cl1, sl1, -1, bmc, bbmc);
+      perimeterArcs(tD1, tA1, -1, fmc, bmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2,  1, bmc, bbmc);
+    } else if (loc1 === 1 && loc2 === 0) {
+      moveStart();
+      sphericalArc(gA2, gD2, cl2, sl2,  1, fmc, fbmc);
+      sphericalArc(gA2, gD2, cl2, sl2, -1, bmc, bbmc);
+      perimeterArcs(tD2, tA2, 1, fmc, bmc);
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1, -1, fmc, fbmc);
+    } else if (loc1 === 1 && loc2 === 1) {
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1,  1, fmc, fbmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2, -1, fmc, fbmc);
+    } else if (loc1 === 1 && loc2 === 2) {
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1,  1, fmc, fbmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2,  1, bmc, bbmc);
+      perimeterArcs(0, 0, -1, fmc, bmc);
+    } else if (loc1 === 2 && loc2 === 0) {
+      moveStart();
+      sphericalArc(gA2, gD2, cl2, sl2,  1, fmc, fbmc);
+      sphericalArc(gA2, gD2, cl2, sl2, -1, bmc, bbmc);
+      perimeterArcs(tD2, tA2, 1, fmc, bmc);
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1,  1, bmc, bbmc);
+    } else if (loc1 === 2 && loc2 === 1) {
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1,  1, bmc, bbmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2,  1, fmc, fbmc);
+      perimeterArcs(0, 0, 1, fmc, bmc);
+    } else if (loc1 === 2 && loc2 === 2) {
+      if (type1 === 0) sphericalArc(0, 0, cl1, sl1,  1, bmc, bbmc);
+      if (type2 === 0) sphericalArc(0, 0, cl2, sl2, -1, bmc, bbmc);
+    }
+    return { front: fmc, back: bmc, frontBorder: fbmc, backBorder: bbmc };
+  }
+}
+
+/**
  * Shaded cone from an apex (usually Earth, at the origin) to a small circle
  * on the celestial sphere.
  *
@@ -1925,19 +2233,23 @@ export function drawStarSprite(ctx, S, worldPt, img, imgHover, hovered, opts = {
  * Canvas label at a sphere point with absolute orientation (mirrors on far side).
  * @param {CelestialSphere} S
  * @param {object} worldPt - Parsed or parseable point ({x,y,z} or {ra,dec,r}, …).
- * @param {object} [opts] - { sys, font, halo, alpha }
+ * @param {object} [opts] - { sys, font, halo, alpha, upright }
  */
 export function drawOrientedLabel(ctx, S, worldPt, text, color, opts = {}) {
-  const p = (worldPt.x != null) ? worldPt : (() => { const q = {}; S.parsePointInput(worldPt, q); return q; })();
-  const sys   = opts.sys != null ? opts.sys : 0;
+  const p        = (worldPt.x != null) ? worldPt : (() => { const q = {}; S.parsePointInput(worldPt, q); return q; })();
+  const sys      =  opts.sys  != null  ? opts.sys : 0;
   const { n, u } = radialUp(p);
-  const o     = absOrient(S, p, n, u, sys);
+  const o        = absOrient(S, p, n, u, sys);
+  const yscale   = (o.yscale === 0) ? 1e-6 : o.yscale;
   ctx.save();
   if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
   ctx.translate(o.sp.x, o.sp.y);
   ctx.rotate(o.shellRot);
   ctx.scale(1, o.yscale);
   ctx.rotate(o.instRot);
+  if (opts.upright && isLabelUpsideDown(o)) {
+    ctx.rotate(Math.PI);
+  }
   ctx.lineJoin     = 'round';
   ctx.miterLimit   = 2;
   ctx.font         = opts.font || '700 16px system-ui, -apple-system, Segoe UI, sans-serif';
@@ -1948,6 +2260,118 @@ export function drawOrientedLabel(ctx, S, worldPt, text, color, opts = {}) {
   ctx.fillStyle    = color;
   ctx.strokeText(text, 0, 0);
   ctx.fillText(  text, 0, 0);
+  ctx.restore();
+}
+
+function isLabelUpsideDown(o, deadband = 0.12) {
+  const ys = (o.yscale === 0) ? 1e-6 : o.yscale;
+  // Local up (0, -1) after rotate(instRot) -> scale(1, ys) -> rotate(shellRot)
+  const ux0 =  Math.sin(o.instRot);
+  const uy0 = -Math.cos(o.instRot) * ys;
+  const cA  =  Math.cos(o.shellRot);
+  const sA  =  Math.sin(o.shellRot);
+  const uy  =  sA * ux0 + cA * uy0;
+  // uy > 0 means local up points downward on screen.
+  return uy > deadband;
+}
+
+/**
+ * Cardinal letters inlaid on the horizon plane at azimuths 0, 90, 180, 270,
+ * lying flat in the plane (AS "absolute" orientation via `absOrient`, letter
+ * tops toward north) so they foreshorten and turn with the view. Not an AS
+ * object; first written for Azimuth-Altitude. Call once with 'back' before the
+ * observer figure and once with 'front' after it, so the figure hides the far
+ * letters and the near letters overlap the figure.
+ * @param {CanvasRenderingContext2D} ctx - Context translated to the sphere center.
+ * @param {CelestialSphere} S
+ * @param {'back'|'front'} which - 'back' draws letters with screen z < 0.
+ * @param {object} [opts]
+ * @param {number}   [opts.r=0.88]   - Radius on the plane (1 = rim).
+ * @param {string}   [opts.font]     - Canvas font; default '600 25px system-ui, …'.
+ * @param {string[]} [opts.labels]   - Texts for az 0, 90, 180, 270; default N, E, S, W.
+ * @param {string}   [opts.fill]     - Letter color; default `NESW_FILL`.
+ * @param {string}   [opts.line]     - Outline color; default `NESW_LINE`.
+ * @param {string}   [opts.below]    - Letter color when viewed from below the
+ *   horizon (phi < 0). Omit to hide the letters whenever phi <= 0.
+ */
+export function drawCardinals(ctx, S, which, opts = {}) {
+  const r      = (opts.r      != null) ? opts.r      : 0.88;
+  const font   = (opts.font   != null) ? opts.font   : '600 25px system-ui, -apple-system, Segoe UI, sans-serif';
+  const labels = (opts.labels != null) ? opts.labels : ['N', 'E', 'S', 'W'];
+  const fill   = (opts.fill   != null) ? opts.fill   : CELESTIAL_SPHERE_COLORS.NESW_FILL;
+  const line   = (opts.line   != null) ? opts.line   : CELESTIAL_SPHERE_COLORS.NESW_LINE;
+  if (S.phi <= 0 && opts.below == null) return;
+  const color  = (S.phi < 0) ? opts.below : fill;
+  const n = { x: 0, y: 0, z: 1 };
+  const u = { x: 1, y: 0, z: 0 };
+  for (let i = 0; i < 4; i++) {
+    const p = {}, sp = {};
+    S.parsePointInput({ az: 90 * i, alt: 0, r }, p);
+    S.WtoSz(p, sp);
+    if ((which === 'back') !== (sp.z < 0)) continue;
+    const o = absOrient(S, p, n, u);
+    ctx.save();
+    ctx.translate(o.sp.x, o.sp.y);
+    ctx.rotate(o.shellRot);
+    ctx.scale(1, o.yscale === 0 ? 1e-6 : o.yscale);
+    ctx.rotate(o.instRot);
+    ctx.lineJoin     = 'round';
+    ctx.miterLimit   = 2;
+    ctx.font         = font;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth    = 3;
+    ctx.strokeStyle  = line;
+    ctx.fillStyle    = color;
+    ctx.strokeText(labels[i], 0, 0);
+    ctx.fillText(  labels[i], 0, 0);
+    ctx.restore();
+  }
+}
+
+/**
+ * Size and anchor for `../foundation/images/fox02.png` (69 x 100 px, drawn at
+ * half size for high-DPI screens; anchor at the paws). Pass as `drawObserver`
+ * options, or spread into a sim's art table.
+ */
+export const FOX_ART = { w: 34.5, h: 50, ox: 17.25, oy: 42.5 };
+
+/**
+ * Observer figure standing at the sphere center, facing south: the AS
+ * stickfigure's setOrientationType("absolute", normal (-1,0,0), up = zenith),
+ * so it tilts and foreshortens with the ground as the view rotates. Draw it
+ * between `drawCardinals(ctx, S, 'back')` and `drawCardinals(ctx, S, 'front')`.
+ * Does nothing until `img` has loaded.
+ *
+ * Size: `w` and `h` if both given; `h` alone keeps the image aspect ratio;
+ * otherwise the natural size times `scale`. The anchor (`ox`, `oy`, image
+ * pixels from its top left) defaults to the bottom center, i.e. the feet.
+ * @param {CanvasRenderingContext2D} ctx - Context translated to the sphere center.
+ * @param {CelestialSphere} S
+ * @param {HTMLImageElement} img - Stick figure, fox, etc.
+ * @param {object} [opts]
+ * @param {number} [opts.scale=1.2] - Multiplies the natural size (AS stickfigure scale).
+ * @param {number} [opts.w]         - Drawn width in canvas px.
+ * @param {number} [opts.h]         - Drawn height in canvas px.
+ * @param {number} [opts.ox]        - Anchor x; default w / 2.
+ * @param {number} [opts.oy]        - Anchor y; default h.
+ */
+export function drawObserver(ctx, S, img, opts = {}) {
+  if (!img || !img.complete || !img.naturalWidth) return;
+  const scale = (opts.scale != null) ? opts.scale : 1.2;
+  let w, h;
+  if      (opts.w != null && opts.h != null) { w = opts.w;                                         h = opts.h; }
+  else if (opts.h != null)                   { w = opts.h * img.naturalWidth / img.naturalHeight;  h = opts.h; }
+  else                                       { w = img.naturalWidth * scale;                       h = img.naturalHeight * scale; }
+  const ox = (opts.ox != null) ? opts.ox : w / 2;
+  const oy = (opts.oy != null) ? opts.oy : h;
+  const o  = absOrient(S, { x: 0, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  ctx.save();
+  ctx.translate(o.sp.x, o.sp.y);
+  ctx.rotate(o.shellRot);
+  ctx.scale(1, o.yscale === 0 ? 1e-6 : o.yscale);
+  ctx.rotate(o.instRot);
+  ctx.drawImage(img, -ox, -oy, w, h);
   ctx.restore();
 }
 
@@ -2094,6 +2518,12 @@ export function drawDeclinationLetters(ctx, S, letters, which, opts = {}) {
  * @param {function({x,y,z}, {x,y,z}): void} project - writes screen x, y and depth z
  * @param {number} globeRadius - visible disk radius (e.g. inner.c.r)
  */
+  // We will want the number of elements of poly that are used to be a user input, so that
+  // the same input file can be used for a large Earth globe (where many will be used, as
+  // in the Longitude-Latitude-Demo sim) and for a small Earth globe (where only a few will
+  // be used, as in Celestial-and-Horizon-Systems-Comparison, Celestial-Equatorial-RA-Dec-Demonstrator,
+  // and Ecliptic-Zodiac-Simulator, where a small Earth globe is shown inside a large
+  // celestial sphere). 
 export function fillShorePolygons(ctx, shoreData, project, globeRadius) {
   const arcR    = 1.5 * globeRadius;
   const arcStep = 2   * Math.acos(globeRadius * 1.1 / arcR);

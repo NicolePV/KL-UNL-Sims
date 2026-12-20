@@ -37,7 +37,12 @@ export function stepToPrec( step )  {
 export function speak( value, prec=0, unit='' )  {
   // Create screen reader text for value and unit for variable, 
   // such as "7.0 mass units" or "1 meter" or "minus 4.56"
-  
+
+  // List here any plurals not of the form unit + 's'
+  const IRREGULAR_PLURALS = {
+    mass: 'masses',
+  };
+
   let name = legToFixed(value, prec);
   // Force voice to say each digit after decimal point ("4" "5" rather than "45")
   // Turn 23.45 from twenty-three point forty-five into twenty-three point four five
@@ -53,10 +58,21 @@ export function speak( value, prec=0, unit='' )  {
   // Don't pluralize unit for integer values of unity
   if (unit != '')  {
     const r0    = Math.round( Math.abs( parseFloat(value ) ) );
-    const uname = ( (r0 == 1) && (prec == 0) ) ? unit : unit + 's';
+    const uname = formatUnit(unit, r0, prec);
+    /*
+    const uname = ( (r0 == 1) && (prec == 0) )
+          ? unit : ( ( unit != 'mass' ) ? unit + 's' : unit + 'es');
+    */
     name += ' ' + uname;
   }
   return name;
+
+  function formatUnit(unit, r0, prec) {
+    const isSingular = r0 === 1 && prec === 0;
+    if (isSingular) return unit;
+
+    return IRREGULAR_PLURALS[unit] ?? `${unit}s`;
+  };
 };
 
 export function speakDOY( nmb )  {

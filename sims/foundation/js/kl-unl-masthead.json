@@ -1398,12 +1398,12 @@
   "siderealTimeAndHourAngleDemo": {
     "meta": {
       "title": "Sidereal Time and Hour Angle Demonstrator",
-      "version": "2.0.0 (Accessible HTML5)"
+      "version": "2.1.0 (2026-12-15)"
     },
     "masthead": {
       "help": {
         "title": "Help and Instructions",
-        "content": "<p>This demonstrator shows how sidereal time and the hour angle of a star are related.</p>"
+        "content": "<p>This demonstrator shows how an observer's sidereal time (time relative to the distant, fixed stars which surround us) and the hour angle of a star (its position east or west of the observer's local meridian) are related. </p><p>You can click on the celestial sphere and then drag it around to change the orientation of the horizon, or use the left and right arrow keys on the keyboard to rotate it in place and the up and down arrow keys to change your viewing angle to and from edge-on to face-on. (Pressing the shift or caps lock key as well results in larger steps, and the page up and down keys change the viewing angle in even larger steps. Arrow key alternatives are A-D-W-S.) </p><p>Click on the star instead of the sphere to drag it around and use the same keys to the same effect. You may also use the slider bars or number boxes for right ascension (to rotate the star around the celestial sphere) and for declination (to move it up and down). </p><p>The sidereal time and latitude of the observer can also be adjusted, via slider bars and number boxes, and the star's hour angle and its altitude above or below the local horizon can be shown.</p>"
       },
       "about": {
         "title": "About this Demonstrator",
@@ -1602,7 +1602,7 @@
   "sunmotions": {
     "meta": {
       "title": "Sun Motions Simulator",
-      "version": "2.0.0 (Accessible HTML5)"
+      "version": "2.1.0 (2026-12-15)"
     },
     "masthead": {
       "help": {

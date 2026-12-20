@@ -2,7 +2,7 @@
  * Longitude/Latitude Demonstrator — accessible HTML5 port
  *
  * Projection math: kl-unl-celestial-sphere.js (horizon system, opaque globe).
- * Coastlines: kl-unl-earth-shores.js. DualControl for latitude / longitude.
+ * Coastlines: kl-unl-earth-shores-hi.js. DualControl for latitude / longitude.
  * ===========================================================================*/
 
 import {
@@ -16,11 +16,10 @@ import {
   descMoreKeys, hideMoreKeys
 } from '../foundation/js/kl-unl-utils.js';
 
-//import { EARTH_SHORES } from '../foundation/js/kl-unl-earth-shores.js';
-//import { EARTH_SHORES } from './images/shore-data_02.js';
-//import { EARTH_SHORES } from './images/kl-unl-earth-shores.js';
-import { EARTH_SHORES }       from './images/kl-unl-earth-shores.js';  // XXX shift to foundation and adjust 2 Cel and Ecl-Zod sims
-import { EARTH_INLAND_WATER } from './images/kl-unl-earth-shores.js';
+import { drawShorePolygons }  from '../foundation/js/kl-unl-globe.js';
+import {
+  EARTH_SHORES_HI, EARTH_INLAND_WATER
+} from '../foundation/js/kl-unl-earth-shores-hi.js';
 import { IDL }                from '../foundation/js/kl-unl-earth-idl.js';
 import { DualControl  }       from '../foundation/js/kl-unl-dual-control.js';
 
@@ -53,8 +52,6 @@ const INIT_LON   = -96.698409;  // cursor longitude (signed, East+)
 const LAT_PREC   =   1;
 const LON_PREC   =   1;
 const VIEW_STEP  =   1;
-//const POLY_LIMIT =  25;    // shoreDemo.polyLimit
-const POLY_LIMIT = 200;    // shoreDemo.polyLimit
 
 const S = new CelestialSphere(150);
 S.CSC = CELESTIAL_SPHERE_COLORS;
@@ -607,8 +604,8 @@ function render() {
   ctx.beginPath(); ctx.arc(CX, CY, R, 0, TWO_PI); ctx.clip();
 
   // 3. coastlines, rivers, and lakes
-  drawShorePolygons();
-  drawRiverPolygons();
+  drawShorePolygons(ctx, S, EARTH_SHORES_HI,    { cx: CX, cy: CY, color: COL.shore, width: 1 });
+  drawShorePolygons(ctx, S, EARTH_INLAND_WATER, { cx: CX, cy: CY, color: COL.water, width: 0.75, closed: false });
 
   // 4. faint reference meridians + gray equator
   drawParams({alt:0, az:0,  tilt:90}, COL.meridian, 1);
@@ -677,67 +674,6 @@ function render() {
   updateCityCallout();
   refreshCanvasName();
   updateURL();
-}
-
-function drawShorePolygons() {
-  // This function should be integrated into kl-unl-celestial-sphere.js or
-  // kl-unl-globe.js, near to existing fillShorePolygons function.
-  const s = EARTH_SHORES;
-  const a = S.c;
-  ctx.strokeStyle = COL.shore;
-  ctx.lineWidth   = 1;
-  ctx.beginPath();
-  const back = function (pt) { return      pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0; };
-  const sx   = function (pt) { return CX + pt.x * a.a0 + pt.y * a.a1; };
-  const sy   = function (pt) { return CY + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5; };
-  for (let i = 0; i < s.length && i <= POLY_LIMIT; i++) {
-    const p  = s[i];
-    const pl = p.length;
-    let   pt = p[pl - 1];
-    let   ib = back(pt);
-    if (!ib) { ctx.moveTo(sx(pt), sy(pt)); }
-    for (let k = 0; k < pl; k++) {
-      pt = p[k];
-      if (back(pt)) { ib = true; }
-      else {
-        if (ib) { ctx.moveTo(sx(pt), sy(pt)); }
-        else    { ctx.lineTo(sx(pt), sy(pt)); }
-        ib = false;
-      }
-    }
-  }
-  ctx.stroke();
-}
-
-function drawRiverPolygons() {
-  // This function should be integrated into kl-unl-celestial-sphere.js or
-  // kl-unl-globe.js, near to existing fillShorePolygons function.
-  // Great Lakes and Amazon River, and a few more friends
-  const s = EARTH_INLAND_WATER;
-  const a = S.c;
-  ctx.strokeStyle = COL.water;
-  ctx.lineWidth   = 0.75;
-  ctx.beginPath();
-  const back = function (pt) { return      pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0; };
-  const sx   = function (pt) { return CX + pt.x * a.a0 + pt.y * a.a1; };
-  const sy   = function (pt) { return CY + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5; };
-  for (let i = 0; i < s.length && i <= POLY_LIMIT; i++) {
-    const p  = s[i];
-    const pl = p.length;
-    let   pt = p[0];
-    let   ib = back(pt);
-    if (!ib) { ctx.moveTo(sx(pt), sy(pt)); }
-    for (let k = 0; k < pl; k++) {
-      pt = p[k];
-      if (back(pt)) { ib = true; }
-      else {
-        if (ib) { ctx.moveTo(sx(pt), sy(pt)); }
-        else    { ctx.lineTo(sx(pt), sy(pt)); }
-        ib = false;
-      }
-    }
-  }
-  ctx.stroke();
 }
 
 function cityAzAlt(city) {

@@ -23,7 +23,7 @@ import {
 
 import { DualControl } from '../foundation/js/kl-unl-dual-control.js';
 
-import { EARTH_SHORES } from '../foundation/js/kl-unl-earth-shores.js';
+import { EARTH_SHORES_LO } from '../foundation/js/kl-unl-earth-shores.js';
 
 // Choose whether or not to add hatching to ecliptic plane
 const hatchEcliptic = true;
@@ -614,7 +614,7 @@ class App {
     ctx.arc(0, 0, r, 0, TWO_PI);
     ctx.fill();
     ctx.fillStyle = CSC.EARTH_3;
-    fillShorePolygons(ctx, EARTH_SHORES, (pt, out) => inner.CtoSz(pt, out), r);
+    fillShorePolygons(ctx, EARTH_SHORES_LO, (pt, out) => inner.CtoSz(pt, out), r);
     ctx.restore();
 
     this.earthEquator.update();

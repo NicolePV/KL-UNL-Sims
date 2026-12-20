@@ -15,7 +15,7 @@ import {
   CelestialSphere, Circle,
   CELESTIAL_SPHERE_COLORS,
   D2R, R2D, H2R, RA_H, DEC_D, TME_H, TWO_PI,
-  drawCircleBucket, absOrient
+  drawCircleBucket, drawObserver, drawCardinals
 } from '../foundation/js/kl-unl-celestial-sphere.js';
 
 import {
@@ -375,48 +375,7 @@ function drawHorizonPlane() {
   ctx.restore();
 }
 
-const CARDINAL_R = 0.88;
-const CARDINALS  = [
-  { t: 'N', az:   0 }, { t: 'E', az:  90 },
-  { t: 'S', az: 180 }, { t: 'W', az: 270 }
-];
-
-function drawCardinalLabel(az, text) {
-  const p = {};
-  S.parsePointInput({ az, alt: 0, r: CARDINAL_R }, p);
-  const n = { x: 0, y: 0, z: 1 };
-  const u = { x: 1, y: 0, z: 0 };
-  const o = absOrient(S, p, n, u);
-  ctx.save();
-  ctx.translate(o.sp.x, o.sp.y);
-  ctx.rotate(o.shellRot);
-  ctx.scale(1, o.yscale);
-  ctx.rotate(o.instRot);
-  ctx.lineJoin     = 'round';
-  ctx.miterLimit   = 2;
-  ctx.font         = '600 18px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.textAlign    = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth    = 3;
-  ctx.strokeStyle  = CSC.NESW_LINE;
-  ctx.fillStyle    = CSC.NESW_FILL;
-  ctx.strokeText(text, 0, 0);
-  ctx.fillText(  text, 0, 0);
-  ctx.restore();
-}
-
-function drawCardinals(which) {
-  if (S.phi <= 0) return;
-  for (const c of CARDINALS) {
-    const p = {}, sp = {};
-    S.parsePointInput({ az: c.az, alt: 0, r: CARDINAL_R }, p);
-    S.WtoSz(p, sp);
-    const behind = sp.z < 0;
-    if ((which === 'back' && behind) || (which === 'front' && !behind)) {
-      drawCardinalLabel(c.az, c.t);
-    }
-  }
-}
+const CARDINAL_OPTS = { font: '600 18px system-ui, -apple-system, Segoe UI, sans-serif' };
 
 function drawSun(which) {
   const useImg = false;
@@ -446,21 +405,6 @@ function drawSun(which) {
       ctx.restore();
     }
   }
-}
-
-function drawStickman() {
-  if (!imgStickman.complete || !imgStickman.naturalWidth) return;
-  const BASE = 34;
-  const w    = BASE * imgStickman.naturalWidth / imgStickman.naturalHeight;
-  const h    = BASE;
-  const o    = absOrient(S, { x: 0, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-  ctx.save();
-  ctx.translate(o.sp.x, o.sp.y);
-  ctx.rotate(o.shellRot);
-  ctx.scale(1, o.yscale);
-  ctx.rotate(o.instRot);
-  ctx.drawImage(imgStickman, -w / 2, -h, w, h);
-  ctx.restore();
 }
 
 function drawShadow() {
@@ -530,10 +474,10 @@ function render() {
 
   drawSun(      'back' );
   drawHorizonPlane();
-  drawCardinals('back' );
+  drawCardinals(ctx, S, 'back',  CARDINAL_OPTS);
   drawShadow();
-  drawStickman();
-  drawCardinals('front');
+  drawObserver(ctx, S, imgStickman, { h: 34 });
+  drawCardinals(ctx, S, 'front', CARDINAL_OPTS);
   fillSky(      'front', sky.frontInner, sky.frontOuter);
 
   ctx.save(); horizonClip('front'); ctx.clip();

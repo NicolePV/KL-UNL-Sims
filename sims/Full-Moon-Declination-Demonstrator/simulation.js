@@ -11,12 +11,12 @@
    ========================================================================== */
 
 import {
-  CelestialSphere, Circle, Line,
+  CelestialSphere, Circle, Line, ShadedBand,
   CELESTIAL_SPHERE_COLORS,
-  D2R, R2D, H2R, R2H, TWO_PI, HALF_PI, PI,
+  R2D, R2H, TWO_PI,
   drawCircleBucket, drawLineLayer,
-  drawStarSprite, projectPointScreen, 
-  absOrient
+  drawStarSprite, projectPointScreen, drawCardinals,
+  drawObserver
 } from '../foundation/js/kl-unl-celestial-sphere.js';
 
 import {
@@ -99,208 +99,6 @@ class Disc {
   }
 }
 
-/* ========================================================================
-   ShadedBand — faithful port of "11 CS Shaded Bands.as" (sim-local;
-   not yet in foundation). Adapted to CelestialSphere.c (not ._c).
-   ======================================================================== */
-class ShadedBand {
-  constructor(sphere, params) {
-    this.s        = sphere;
-    this._c       = {};
-    this.visible  = true;
-    this._bThick  = 1;
-    this._bColor  = COL_BAND_EDGE;
-    this._bAlpha  = 0.4;
-    this.setParameters(params);
-  }
-  setParameters(a) {
-    this._sys  = 1;
-    this._beta = (a.ra != null) ? H2R * pMod(a.ra, 24) : 0;
-    this._tilt = (a.tilt != null)
-      ? (a.tilt < 0 ? 0 : a.tilt > 180 ? PI : a.tilt * D2R)
-      : 0;
-    if      (a.dec1 <= -90) { this._lambda1 = -HALF_PI; this._type1 = 1; }
-    else if (a.dec1 >=  90) { this._lambda1 =  HALF_PI; this._type1 = 1; }
-    else                    { this._lambda1 = a.dec1 * D2R; this._type1 = 0; }
-    if      (a.dec2 <= -90) { this._lambda2 = -HALF_PI; this._type2 = 1; }
-    else if (a.dec2 >=  90) { this._lambda2 =  HALF_PI; this._type2 = 1; }
-    else                    { this._lambda2 = a.dec2 * D2R; this._type2 = 0; }
-    if (this._lambda1 > this._lambda2) {
-      let t = this._lambda2; this._lambda2 = this._lambda1; this._lambda1 = t;
-      t = this._type2; this._type2 = this._type1; this._type1 = t;
-    }
-    this.doK();
-  }
-  doK() {
-    const st = Math.sin(this._tilt), ct = Math.cos(this._tilt);
-    const sb = Math.sin(this._beta), cb = Math.cos(this._beta);
-    const c  = this._c;
-    c.k0 = cb; c.k1 = -sb * ct; c.k2 =  sb * st;
-    c.k3 = sb; c.k4 =  cb * ct; c.k5 = -cb * st;
-    c.k7 = st; c.k8 = ct;
-  }
-  buildPaths() {
-    const tc = this._c, pc = this.s.c, s = 100 / this.s.c.r;
-    let v0, v1, v2, v3, v4, v5, v6, v7, v8;
-    v0 = s * (pc.b0 * tc.k0 + pc.b1 * tc.k3);
-    v1 = s * (pc.b0 * tc.k1 + pc.b1 * tc.k4 + pc.b2 * tc.k7);
-    v2 = s * (pc.b0 * tc.k2 + pc.b1 * tc.k5 + pc.b2 * tc.k8);
-    v3 = s * (pc.b3 * tc.k0 + pc.b4 * tc.k3);
-    v4 = s * (pc.b3 * tc.k1 + pc.b4 * tc.k4 + pc.b5 * tc.k7);
-    v5 = s * (pc.b3 * tc.k2 + pc.b4 * tc.k5 + pc.b5 * tc.k8);
-    v6 = s * (pc.b6 * tc.k0 + pc.b7 * tc.k3);
-    v7 = s * (pc.b6 * tc.k1 + pc.b7 * tc.k4 + pc.b8 * tc.k7);
-    v8 = s * (pc.b6 * tc.k2 + pc.b7 * tc.k5 + pc.b8 * tc.k8);
-
-    const front = new Path2D(), back = new Path2D();
-    const minStep = 0.5235987755982988;
-    const cl1 = Math.cos(this._lambda1), sl1 = Math.sin(this._lambda1);
-    const cl2 = Math.cos(this._lambda2), sl2 = Math.sin(this._lambda2);
-    const cos = Math.cos, sin = Math.sin, asin = Math.asin;
-    const atan2 = Math.atan2, sqrt = Math.sqrt;
-    const self = this;
-
-    function perim(t1, t2, dir) {
-      let arc, doMove;
-      if (dir === 1) { arc = pMod(t2 - t1, TWO_PI); }
-      else           { arc = pMod(t1 - t2, TWO_PI); }
-      if (arc === 0) { arc = TWO_PI; doMove = true; } else { doMove = false; }
-      const n = Math.ceil(arc / minStep);
-      const step = (dir === 1 ? arc : -arc) / n;
-      const half = step / 2, cr = 100 / cos(half);
-      if (doMove) {
-        front.moveTo(100 * cos(t1), 100 * sin(t1));
-        back.moveTo( 100 * cos(t1), 100 * sin(t1));
-      }
-      let aA = t1 + step, cA = aA - half;
-      for (let i = 0; i < n; i++) {
-        const ax = 100 * cos(aA), ay = 100 * sin(aA);
-        const cx = cr * cos(cA),  cy = cr * sin(cA);
-        front.quadraticCurveTo(cx, cy, ax, ay);
-        back.quadraticCurveTo( cx, cy, ax, ay);
-        aA += step; cA += step;
-      }
-    }
-    function sph(path, g1, g2, cl, sl, dir) {
-      let arc, doMove;
-      if (dir === 1) { arc = pMod(g2 - g1, TWO_PI); }
-      else           { arc = pMod(g1 - g2, TWO_PI); }
-      if (arc === 0) { arc = TWO_PI; doMove = true; } else { doMove = false; }
-      const n = Math.ceil(arc / minStep);
-      const step = (dir === 1 ? arc : -arc) / n;
-      const half = step / 2, cRad = 1 / cos(half);
-      let iax = cos(g1), iay = sin(g1);
-      let ax = cl * (v0 * iax + v1 * iay) + sl * v2;
-      let ay = cl * (v3 * iax + v4 * iay) + sl * v5;
-      if (doMove) path.moveTo(ax, ay);
-      let aA = g1 + step, cA = aA - half;
-      for (let i = 0; i < n; i++) {
-        iax = cos(aA); iay = sin(aA);
-        const icx = cRad * cos(cA), icy = cRad * sin(cA);
-        ax = cl * (v0 * iax + v1 * iay) + sl * v2;
-        ay = cl * (v3 * iax + v4 * iay) + sl * v5;
-        const cx = cl * (v0 * icx + v1 * icy) + sl * v2;
-        const cy = cl * (v3 * icx + v4 * icy) + sl * v5;
-        path.quadraticCurveTo(cx, cy, ax, ay);
-        aA += step; cA += step;
-      }
-    }
-
-    let startX = null, startY = null;
-    let gD1, gA1, tD1, tA1, gD2, gA2, tD2, tA2, loc1, loc2, x, y, j, t;
-
-    const A1 = cl1 * sqrt(v6 * v6 + v7 * v7);
-    if (A1 === 0) { loc1 = (sl1 * v8 < 0) ? 2 : 1; }
-    else {
-      const sj1 = -sl1 * v8 / A1;
-      if      (sj1 <= -1) loc1 = 1;
-      else if (sj1 >=  1) loc1 = 2;
-      else {
-        loc1 = 0; j = asin(sj1); t = atan2(v6, v7);
-        if (cos(j) < 0) { gD1 = j - t; gA1 = PI - j - t; }
-        else            { gD1 = PI - j - t; gA1 = j - t; }
-        x = cos(gD1); y = sin(gD1);
-        tD1 = atan2(cl1 * (v3 * x + v4 * y) + sl1 * v5,
-                    cl1 * (v0 * x + v1 * y) + sl1 * v2);
-        x = cos(gA1); y = sin(gA1);
-        startX = cl1 * (v0 * x + v1 * y) + sl1 * v2;
-        startY = cl1 * (v3 * x + v4 * y) + sl1 * v5;
-        tA1 = atan2(startY, startX);
-      }
-    }
-    const A2 = cl2 * sqrt(v6 * v6 + v7 * v7);
-    if (A2 === 0) { loc2 = (sl2 * v8 < 0) ? 2 : 1; }
-    else {
-      const sj2 = -sl2 * v8 / A2;
-      if      (sj2 <= -1) loc2 = 1;
-      else if (sj2 >=  1) loc2 = 2;
-      else {
-        loc2 = 0; j = asin(sj2); t = atan2(v6, v7);
-        if (cos(j) < 0) { gD2 = j - t; gA2 = PI - j - t; }
-        else            { gD2 = PI - j - t; gA2 = j - t; }
-        x = cos(gD2); y = sin(gD2);
-        tD2 = atan2(cl2 * (v3 * x + v4 * y) + sl2 * v5,
-                    cl2 * (v0 * x + v1 * y) + sl2 * v2);
-        x = cos(gA2); y = sin(gA2);
-        if (startX == null) {
-          startX = cl2 * (v0 * x + v1 * y) + sl2 * v2;
-          startY = cl2 * (v3 * x + v4 * y) + sl2 * v5;
-          tA2 = atan2(startY, startX);
-        } else {
-          tA2 = atan2(cl2 * (v3 * x + v4 * y) + sl2 * v5,
-                      cl2 * (v0 * x + v1 * y) + sl2 * v2);
-        }
-      }
-    }
-    function moveStart() {
-      front.moveTo(startX, startY);
-      back.moveTo( startX, startY);
-    }
-
-    if (loc1 === 0 && loc2 === 0) {
-      moveStart(); perim(tA1, tA2, 1);
-      sph(front, gA2, gD2, cl2, sl2, 1); sph(back, gA2, gD2, cl2, sl2, -1);
-      perim(tD2, tD1, 1);
-      sph(front, gD1, gA1, cl1, sl1, -1); sph(back, gD1, gA1, cl1, sl1, 1);
-    } else if (loc1 === 0 && loc2 === 1) {
-      moveStart();
-      sph(front, gA1, gD1, cl1, sl1, 1); sph(back, gA1, gD1, cl1, sl1, -1);
-      perim(tD1, tA1, -1);
-      if (self._type2 === 0) sph(front, 0, 0, cl2, sl2, -1);
-    } else if (loc1 === 0 && loc2 === 2) {
-      moveStart();
-      sph(front, gA1, gD1, cl1, sl1, 1); sph(back, gA1, gD1, cl1, sl1, -1);
-      perim(tD1, tA1, -1);
-      if (self._type2 === 0) sph(back, 0, 0, cl2, sl2, 1);
-    } else if (loc1 === 1 && loc2 === 0) {
-      moveStart();
-      sph(front, gA2, gD2, cl2, sl2, 1); sph(back, gA2, gD2, cl2, sl2, -1);
-      perim(tD2, tA2, 1);
-      if (self._type1 === 0) sph(front, 0, 0, cl1, sl1, -1);
-    } else if (loc1 === 1 && loc2 === 1) {
-      if (self._type1 === 0) sph(front, 0, 0, cl1, sl1, 1);
-      if (self._type2 === 0) sph(front, 0, 0, cl2, sl2, -1);
-    } else if (loc1 === 1 && loc2 === 2) {
-      if (self._type1 === 0) sph(front, 0, 0, cl1, sl1, 1);
-      if (self._type2 === 0) sph(back,  0, 0, cl2, sl2, 1);
-      perim(0, 0, -1);
-    } else if (loc1 === 2 && loc2 === 0) {
-      moveStart();
-      sph(front, gA2, gD2, cl2, sl2, 1); sph(back, gA2, gD2, cl2, sl2, -1);
-      perim(tD2, tA2, 1);
-      if (self._type1 === 0) sph(back, 0, 0, cl1, sl1, 1);
-    } else if (loc1 === 2 && loc2 === 1) {
-      if (self._type1 === 0) sph(back,  0, 0, cl1, sl1, 1);
-      if (self._type2 === 0) sph(front, 0, 0, cl2, sl2, 1);
-      perim(0, 0, 1);
-    } else if (loc1 === 2 && loc2 === 2) {
-      if (self._type1 === 0) sph(back, 0, 0, cl1, sl1, 1);
-      if (self._type2 === 0) sph(back, 0, 0, cl2, sl2, -1);
-    }
-    return { front, back };
-  }
-}
-
 /* ======================= SCENE ========================================== */
 const S = new CelestialSphere(150);
 S.setMinPhi(MIN_PHI);
@@ -310,7 +108,7 @@ S.CSC = CELESTIAL_SPHERE_COLORS;
 const imgStick = new Image(), imgMoon = new Image(), imgSun = new Image();
 loadAssets();
 
-const moonBand = new ShadedBand(S, { dec1: -5.1, dec2: 5.1, tilt: 23.4 });
+const moonBand = new ShadedBand(S, null, { dec1: -5.1, dec2: 5.1, tilt: 23.4 });
 
 const ecliptic = new Circle(S,
   { thickness: 2, color: COL_ECLIPTIC, alpha: 0.5 },
@@ -371,7 +169,7 @@ function loadAssets() {
   imgStick.onload = done; imgStick.onerror = done;
   imgSun.onload   = done; imgSun.onerror   = done;
   imgMoon.onload  = done; imgMoon.onerror  = done;
-  imgStick.src    = 'images/stickfigure.png';
+  imgStick.src    = '../foundation/images/stickfigure.png';
   imgSun.src      = 'images/sun-disc.svg';
   imgMoon.src     = 'images/moon-disc.svg';
 }
@@ -680,51 +478,7 @@ function drawHorizonPlane() {
   skyCtx.stroke();
 }
 
-const DIRS = [
-  { az:   0, t: 'N' },
-  { az:  90, t: 'E' },
-  { az: 180, t: 'S' },
-  { az: 270, t: 'W' }
-];
-
-function drawCardinalLabel(az, text) {
-  //const ctx = this.ctx, S = this.S;
-  const p = {};
-  S.parsePointInput({ az, alt: 0, r: 0.82 }, p);
-  const n = { x: 0, y: 0, z: 1 };
-  const u = { x: 1, y: 0, z: 0 };   // N's plane "up" — same for all cardinals
-  const o = absOrient(S, p, n, u);
-  skyCtx.save();
-  skyCtx.translate(o.sp.x, o.sp.y);
-  skyCtx.rotate(o.shellRot);
-  skyCtx.scale(1, o.yscale);
-  skyCtx.rotate(o.instRot);
-  skyCtx.lineJoin     = 'round';
-  skyCtx.miterLimit   = 2;
-  skyCtx.font         = '600 25px system-ui, -apple-system, Segoe UI, sans-serif';
-  skyCtx.textAlign    = 'center';
-  skyCtx.textBaseline = 'middle';
-  skyCtx.lineWidth    = 3;
-  skyCtx.strokeStyle  = S.CSC.NESW_LINE;
-  skyCtx.fillStyle    = S.CSC.NESW_FILL;
-  skyCtx.strokeText(text, 0, 0);
-  skyCtx.fillText(  text, 0, 0);
-  skyCtx.restore();
-}
-
-// which: 'back' (sp.z < 0, before figure) or 'front' (sp.z >= 0, after figure)
-function drawCardinals(which) {
-  if (S.phi <= 0) return;
-  for (const c of DIRS) {
-    const p = {}, sp = {};
-    S.parsePointInput({ az: c.az, alt: 0, r: 0.82 }, p);
-    S.WtoSz(p, sp);
-    const behind = sp.z < 0;
-    if ((which === 'back' && behind) || (which === 'front' && !behind)) {
-      drawCardinalLabel(c.az, c.t);
-    }
-  }
-}
+const CARDINAL_OPTS = { r: 0.82 };   // inside the narrower green rim
 
 const CPS = [
   { x: 0, y: 0, z:  1.21, system: 'celestial', t: 'NCP' },
@@ -760,24 +514,6 @@ function drawCelestialPoles(which) {
       drawCelestialPoleLabel(sp, c.t, behind);
     }
   }
-}
-
-// Stick figure (observer) standing at the sphere center. setOrientationType
-// ("absolute", normal (-1,0,0), up = zenith (0,0,1)) -> tilts/foreshortens
-// with the local ground as view rotates.
-function drawStick() {
-  if (!imgStick.naturalWidth) return;
-  const sc = 1.2;
-  const w  = imgStick.naturalWidth  * sc;
-  const h  = imgStick.naturalHeight * sc;
-  const o  = absOrient(S, { x: 0, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-  skyCtx.save();
-  skyCtx.translate(o.sp.x, o.sp.y);
-  skyCtx.rotate(o.shellRot);
-  skyCtx.scale(1, o.yscale);
-  skyCtx.rotate(o.instRot);
-  skyCtx.drawImage(imgStick, -w / 2, -h, w, h);   // feet at the origin
-  skyCtx.restore();
 }
 
 let sunHover = false;
@@ -826,9 +562,9 @@ function renderSky() {
 
   // Cardinal labels on horizon plane, split by screen depth so stick 
   // figure occludes labels behind it.
-  drawCardinals(     'back');
-  drawStick();                         // observer stands on the plane
-  drawCardinals(     'front');
+  drawCardinals(skyCtx, S, 'back',  CARDINAL_OPTS);
+  drawObserver(skyCtx, S, imgStick);   // observer stands on the plane
+  drawCardinals(skyCtx, S, 'front', CARDINAL_OPTS);
 
   // ---- front hemisphere ----
   if (bandPaths) fillBand(bandPaths.front, 0.5);

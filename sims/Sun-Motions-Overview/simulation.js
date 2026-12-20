@@ -11,7 +11,7 @@ import {
   CELESTIAL_SPHERE_COLORS,
   R2D, TWO_PI,
   drawLineLayer, drawCircleBucket,
-  absOrient,
+  drawCardinals, drawObserver, FOX_ART,
   DEC_TEXT_FONT, DEC_TEXT_GAP,
   layoutDeclinationText, drawDeclinationLetters
 } from '../foundation/js/kl-unl-celestial-sphere.js';
@@ -84,13 +84,11 @@ const flags = {
 
 function sphereR() { return S.c.r; }
 
-const CARDINAL_R = 0.88;
-const CARDINALS  = [
-  { t: 'N', az:   0 },
-  { t: 'E', az:  90 },
-  { t: 'S', az: 180 },
-  { t: 'W', az: 270 }
-];
+// NESW stay visible from below the horizon, dimmed (Celhor below-frame style).
+const CARDINAL_OPTS = {
+  font:  '600 14px Verdana, "DejaVu Sans", Geneva, sans-serif',
+  below: COLOR_UNDRNETH
+};
 
 /* ---- scene assembly ---------------------------------------------------- */
 
@@ -240,7 +238,7 @@ const ART = {
   sphereOutside:  { src: 'images/67.svg',    w: 200,    h: 200,    ox: 100,    oy: 100    },
   sphereOutside2: { src: 'images/65.svg',    w: 200,    h: 200,    ox: 100,    oy: 100    },
 //stickman:       { src: 'images/59.svg',    w:   9.2,  h:  21.65, ox:   4.6,  oy:  20.65 }
-  stickman:       { src: 'images/fox02.png', w:  34.5,  h:  50,    ox:  17.25, oy:  42.5  }
+  stickman:       { src: '../foundation/images/fox02.png', ...FOX_ART }
 };
 
 let artReady = false;
@@ -323,66 +321,7 @@ function applyStageTransform() {
   ctx.setTransform(k, 0, 0, k, STAGE_CX * k, STAGE_CY * k);
 }
 
-/** Stick figure facing south; hidden when viewing from below the horizon. */
-function paintStick(ctx2) {
-  if (S.phi < 0) return;
-  const spec = ART.stickman;
-  if (!spec.img || !spec.img.complete || !spec.img.naturalWidth) return;
-  const o = absOrient(
-    S,
-    { x: 0, y: 0, z: 0 },
-    { x: -1, y: 0, z: 0 },   // normal = south
-    { x:  0, y: 0, z: 1 }    // up = zenith
-  );
-  ctx2.save();
-  ctx2.translate(o.sp.x, o.sp.y);
-  ctx2.rotate(o.shellRot);
-  ctx2.scale(1, o.yscale === 0 ? 1e-6 : o.yscale);
-  ctx2.rotate(o.instRot);
-  drawArt(ctx2, spec);
-  ctx2.restore();
-}
-
-/** NESW letters inlaid on the horizon plane (visible above and below). */
-function paintCardinalLabel(ctx2, az, text, fillColor) {
-  const p = {};
-  S.parsePointInput({ az, alt: 0, r: CARDINAL_R }, p);
-  const n = { x: 0, y: 0, z: 1 };
-  const u = { x: 1, y: 0, z: 0 };
-  const o = absOrient(S, p, n, u);
-  ctx2.save();
-  ctx2.translate(o.sp.x, o.sp.y);
-  ctx2.rotate(o.shellRot);
-  ctx2.scale(1, o.yscale === 0 ? 1e-6 : o.yscale);
-  ctx2.rotate(o.instRot);
-  ctx2.lineJoin     = 'round';
-  ctx2.miterLimit   = 2;
-  ctx2.font         = '600 14px Verdana, "DejaVu Sans", Geneva, sans-serif';
-  ctx2.textAlign    = 'center';
-  ctx2.textBaseline = 'middle';
-  ctx2.lineWidth    = 3;
-  ctx2.strokeStyle  = CSC.NESW_LINE;
-  ctx2.fillStyle    = fillColor;
-  ctx2.strokeText(text, 0, 0);
-  ctx2.fillText(text, 0, 0);
-  ctx2.restore();
-}
-
-function paintCardinals(ctx2, which) {
-  // Dim when viewing from below the horizon (Celhor below-frame style).
-  const fillColor = (S.phi < 0) ? COLOR_UNDRNETH : CSC.NESW_FILL;
-  for (const c of CARDINALS) {
-    const p = {}, sp = {};
-    S.parsePointInput({ az: c.az, alt: 0, r: CARDINAL_R }, p);
-    S.WtoSz(p, sp);
-    const isBack = sp.z < 0;
-    if ((which === 'back' && isBack) || (which === 'front' && !isBack)) {
-      paintCardinalLabel(ctx2, c.az, c.t, fillColor);
-    }
-  }
-}
-
-/** Green horizon disk only (NESW painted separately via absOrient). */
+/** Green horizon disk only (NESW painted separately by drawCardinals). */
 function paintHorizonPlane(ctx2) {
   const r  = sphereR();
   const sx = r / 100;
@@ -443,9 +382,9 @@ function render() {
   drawDeclinationLetters(ctx, S, scene.decLetters, 'back',  { font: DEC_TEXT_FONT });
   drawLineLayer(     ctx, lines, innerFirst);
   paintHorizonPlane( ctx);
-  paintCardinals(    ctx, 'back');
-  paintStick(        ctx);
-  paintCardinals(    ctx, 'front');
+  drawCardinals(     ctx, S, 'back',  CARDINAL_OPTS);
+  if (S.phi >= 0) drawObserver(ctx, S, ART.stickman.img, ART.stickman);   // hidden from below the horizon
+  drawCardinals(     ctx, S, 'front', CARDINAL_OPTS);
   drawLineLayer(     ctx, lines, innerSecond);
 
   paintCelestialBowl(ctx);

@@ -19,8 +19,8 @@ import {
   drawCircleBucket, drawCircleArcBack,
   drawLineLayer, drawGlass, drawMarker, drawStarSprite, 
 //drawCircleHatch,
-  projectPointScreen, isScreenFront, drawOrientedLabel, 
-  locateStar, absOrient, radialUp
+  projectPointScreen, isScreenFront, drawOrientedLabel, drawCardinals,
+  locateStar, drawObserver, radialUp
 } from '../foundation/js/kl-unl-celestial-sphere.js';
 
 import {
@@ -258,7 +258,7 @@ class App {
     this.imgStick.onload     = done; this.imgStick.onerror     = done;
     this.imgStar.src         = 'images/star.png';
     this.imgStarHover.src    = 'images/star-hover.png';
-    this.imgStick.src        = 'images/stickfigure.png';
+    this.imgStick.src        = '../foundation/images/stickfigure.png';
     this.starHovered         = false;
   }
 
@@ -413,9 +413,9 @@ class App {
 
     // Cardinal labels on horizon plane, split by screen depth so stick 
     // figure occludes labels behind it.
-    this.drawCardinals(   'back');
-    this.drawStick();                         // observer stands on the plane
-    this.drawCardinals(   'front');
+    drawCardinals(this.ctx, this.S, 'back' );
+    drawObserver(this.ctx, this.S, this.imgStick);  // observer stands on the plane
+    drawCardinals(this.ctx, this.S, 'front');
 
     // Near-side geometry (in front of sphere center), full strength
     this.paintCircleBucket('front');
@@ -478,74 +478,6 @@ class App {
     ctx.beginPath(); ctx.arc(0, 0, r, 0, TWO_PI);
     ctx.fillStyle = g; ctx.fill();
     ctx.restore();
-  }
-
-  // Stick figure (observer) standing at the sphere center. setOrientationType
-  // ("absolute", normal (-1,0,0), up = zenith (0,0,1)) -> tilts/foreshortens
-  // with the local ground as view rotates.
-  drawStick() {
-    const ctx = this.ctx;  if (!this.imgStick.naturalWidth) return;
-    const sc  = 1.2;
-    const w   = this.imgStick.naturalWidth  * sc;
-    const h   = this.imgStick.naturalHeight * sc;
-    const o   = absOrient(this.S, { x: 0, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    ctx.save();
-    ctx.translate(o.sp.x, o.sp.y);
-    ctx.rotate(o.shellRot);
-    ctx.scale(1, o.yscale);
-    ctx.rotate(o.instRot);
-    ctx.drawImage(this.imgStick, -w / 2, -h, w, h);   // feet at the origin
-    ctx.restore();
-  }
-
-  // NESW labels are inlaid on the horizon plane.
-  static get CARDINAL_R() { return 0.88; }  // inside green rim
-  static get CARDINALS() {
-    return [
-      { t: 'N', az:   0 }, { t: 'E', az:  90 },
-      { t: 'S', az: 180 }, { t: 'W', az: 270 }
-    ];
-  }
-
-  drawCardinalLabel(az, text) {
-    const ctx = this.ctx, S = this.S;
-    const p   = {};
-    S.parsePointInput({ az, alt: 0, r: App.CARDINAL_R }, p);
-    const n   = { x: 0, y: 0, z: 1 };
-    const u   = { x: 1, y: 0, z: 0 };   // N's plane "up" — same for all cardinals
-    const o   = absOrient(this.S, p, n, u);
-    ctx.save();
-    ctx.translate(o.sp.x, o.sp.y);
-    ctx.rotate(o.shellRot);
-    ctx.scale(1, o.yscale);
-  //ctx.rotate(o.instRot - az * D2R); // letters tops point towards stick figure
-    ctx.rotate(o.instRot);
-    ctx.lineJoin     = 'round';
-    ctx.miterLimit   = 2;
-    ctx.font         = '600 25px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.textAlign    = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth    = 3;
-    ctx.strokeStyle  = this.S.CSC.NESW_LINE;
-    ctx.fillStyle    = this.S.CSC.NESW_FILL;
-    ctx.strokeText(text, 0, 0);
-    ctx.fillText(  text, 0, 0);
-    ctx.restore();
-  }
-
-  // which: 'back' (sp.z < 0, before figure) or 'front' (sp.z >= 0, after figure)
-  drawCardinals(which) {
-    if (this.S.phi <= 0) return;
-    const S   = this.S;
-    for (const c of App.CARDINALS) {
-      const p = {}, sp = {};
-      S.parsePointInput({ az: c.az, alt: 0, r: App.CARDINAL_R }, p);
-      S.WtoSz(p, sp);
-      const behind = sp.z < 0;
-      if ((which === 'back' && behind) || (which === 'front' && !behind)) {
-        this.drawCardinalLabel(c.az, c.t);
-      }
-    }
   }
 
   drawValueLabel(pt, text, ltrColor) {

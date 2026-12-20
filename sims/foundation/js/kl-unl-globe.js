@@ -15,11 +15,19 @@
    Sims supply water/land artwork and call `buildShorePath` / `buildNightSide`
    at draw time; this module does not load images. Use {@link drawGlobeDisk}
    for the common water → shore-clip → land draw recipe.
+
+   Earth drawn by a sphere of its own (large globe, e.g. Longitude-Latitude):
+   {@link drawShorePolygons} strokes outlines; `fillShorePolygons` (defined in
+   `kl-unl-celestial-sphere.js`, re-exported here) fills land. Data: coarse
+   `EARTH_SHORES_LO` (`kl-unl-earth-shores.js`) or high-resolution
+   `EARTH_SHORES_HI` (`kl-unl-earth-shores-hi.js`).
    =========================================================================== */
 
 import { pMod }            from './kl-unl-utils.js';
 import { D2R, PI, TWO_PI } from './kl-unl-celestial-sphere.js';
-import { EARTH_SHORES }    from './kl-unl-earth-shores.js';
+import { EARTH_SHORES_LO } from './kl-unl-earth-shores.js';
+
+export { fillShorePolygons } from './kl-unl-celestial-sphere.js';
 
 export const GLOBE_OBLIQUITY_COS = 0.91706;  /** cosine of obliquity 23.5° */
 export const GLOBE_OBLIQUITY_SIN = 0.39875;  /** sine   of obliquity 23.5° */
@@ -38,14 +46,14 @@ export class GlobeComponent {
    *   Parent sphere (orientation, sidereal time, projection matrices).
    * @param {object} [opts]
    * @param {number} [opts.radius=DEFAULT_GLOBE_RADIUS] - Disk radius for shores/night.
-   * @param {Array<Array<{x:number,y:number,z:number}>>} [opts.shoreData=EARTH_SHORES] -
+   * @param {Array<Array<{x:number,y:number,z:number}>>} [opts.shoreData=EARTH_SHORES_LO] -
    *   Closed coastline polygons in celestial Cartesian.
    */
   constructor(sphere, opts = {}) {
     this.sphere    = sphere;
     this.c         = {};
     this.radius    = opts.radius    != null ? opts.radius :    DEFAULT_GLOBE_RADIUS;
-    this.shoreData = opts.shoreData != null ? opts.shoreData : EARTH_SHORES;
+    this.shoreData = opts.shoreData != null ? opts.shoreData : EARTH_SHORES_LO;
     this.sunDir    = null;
     this.setPrecessionAngle(0);
     this.setRotationAngle(0);
@@ -280,4 +288,59 @@ export function drawGlobeDisk(ctx, globe, opts = {}) {
     ctx.restore();
   }
   ctx.restore();
+}
+
+/**
+ * Stroke coastline, lake, or river outlines on the near hemisphere of a globe
+ * drawn by `S` itself (points in its world frame through `S.c.a*`), lifting
+ * the pen across the far side. Port of `shoreDemo.as` `p.updateOnEnterFunc`
+ * (Longitude-Latitude), without its per-frame time budget.
+ *
+ * Closed polygons start the pen at the last vertex so each outline closes;
+ * open polylines (rivers) start at the first. All outlines go into one path
+ * and one `stroke()`. Styles are set only when given in `opts`.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('./kl-unl-celestial-sphere.js').CelestialSphere} S
+ * @param {Array<Array<{x:number,y:number,z:number}>>} polys - e.g. `EARTH_SHORES_HI`,
+ *   `EARTH_INLAND_WATER`, or `EARTH_SHORES_LO`.
+ * @param {object} [opts]
+ * @param {number}  [opts.limit]       - Draw at most this many polygons, from the
+ *   start of `polys` (AS `polyLimit`, which drew one more than its value).
+ *   `EARTH_SHORES_HI` is sorted by vertex count, so a low limit keeps the
+ *   continents and largest islands. Default: all.
+ * @param {boolean} [opts.closed=true] - false for open polylines (rivers).
+ * @param {number}  [opts.cx=0]        - Screen x of the globe center (untranslated ctx).
+ * @param {number}  [opts.cy=0]        - Screen y of the globe center.
+ * @param {string}  [opts.color]       - strokeStyle.
+ * @param {number}  [opts.width]       - lineWidth.
+ */
+export function drawShorePolygons(ctx, S, polys, opts = {}) {
+  const a      = S.c;
+  const closed = (opts.closed != null) ? opts.closed : true;
+  const n      = (opts.limit  != null) ? Math.min(opts.limit, polys.length) : polys.length;
+  const cx     = (opts.cx     != null) ? opts.cx     : 0;
+  const cy     = (opts.cy     != null) ? opts.cy     : 0;
+  const back   = pt => pt.x * a.a6 + pt.y * a.a7 + pt.z * a.a8 < 0;
+  const sx     = pt => cx + pt.x * a.a0 + pt.y * a.a1;
+  const sy     = pt => cy + pt.x * a.a3 + pt.y * a.a4 + pt.z * a.a5;
+  if (opts.color != null) ctx.strokeStyle = opts.color;
+  if (opts.width != null) ctx.lineWidth   = opts.width;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const p  = polys[i];
+    const pl = p.length;
+    let   pt = closed ? p[pl - 1] : p[0];
+    let   ib = back(pt);
+    if (!ib) ctx.moveTo(sx(pt), sy(pt));
+    for (let k = 0; k < pl; k++) {
+      pt = p[k];
+      if (back(pt)) { ib = true; }
+      else {
+        if (ib) ctx.moveTo(sx(pt), sy(pt));
+        else    ctx.lineTo(sx(pt), sy(pt));
+        ib = false;
+      }
+    }
+  }
+  ctx.stroke();
 }

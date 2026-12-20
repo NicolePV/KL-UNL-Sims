@@ -1,0 +1,170 @@
+/* ==========================================================================
+   Sidereal Time and Hour Angle Demonstrator — sim-specific styles only.
+   Trimmed against kl-unl-utils.css, kl-unl-cursors.css, kl-unl-dual-control.css.
+   ========================================================================== */
+
+:root { --sim-panel-gap: 0.75rem; }
+
+html, body {
+  max-width:  100%;
+  overflow-x: hidden;
+}
+
+body {
+  font-family: Verdana, "DejaVu Sans", Geneva, sans-serif;
+  font-size:   1.125rem;
+  line-height: 1.4;
+}
+
+.app-shell {
+  max-width:   70rem;  /* Allow hour angle equation more width */
+}
+
+/* Diagram left (wider), controls stacked on the right; single column ≤56rem. */
+.app-layout.sim-layout {
+  grid-template-columns: minmax(24rem, 1.45fr) minmax(18rem, 0.8fr);
+  gap:                   var(--sim-panel-gap);
+  align-items:           stretch;
+  padding:               0.5rem;
+}
+
+.app-layout.sim-layout > .sim-panel {
+  display:        flex;
+  flex-direction: column;
+  min-width:      0;
+}
+
+.app-layout.sim-layout > .sim-panel .panel__canvas-wrap {
+  flex:            1 1 auto;
+  display:         flex;
+  align-items:     center;
+  justify-content: center;
+  min-width:       0;
+  min-height:      0;
+}
+
+.right-col {
+  display:        flex;
+  flex-direction: column;
+  gap:            var(--sim-panel-gap);
+  min-width:      0;
+}
+
+.panel__heading { font-size: 1.15rem; }
+
+/* --- Canvas stage ------------------------------------------------------- */
+.stage {
+  position:    relative;
+  width:       100%;
+  /* max-width:   34rem; */
+  max-width:   38rem;
+  max-height:  100%;
+  margin:      auto;
+  aspect-ratio: 1 / 1;
+}
+
+#sky {
+  display:      block;
+  width:        100%;
+  height:       100%;
+  background:   #000000;
+  border-radius: 2px;
+  touch-action: none;
+  cursor:       grab;
+}
+
+#sky.dragging { cursor: grabbing; }
+
+.star-handle {
+  position:       absolute;
+  width:          1.9rem;
+  height:         1.9rem;
+  margin:         0;
+  padding:        0;
+  transform:      translate(-50%, -50%);
+  background:     transparent;
+  border:         0;
+  border-radius:  50%;
+  pointer-events: none;
+}
+.star-handle:focus-visible {
+  outline-width:  0.125rem;
+  outline-style:  solid;
+  outline-color:  var(--outline-color, #005fcc);
+  outline-offset: 0.125rem;
+}
+
+/* --- DualControl mounts ------------------------------------------------- */
+.right-col > .sim-panel .control-fieldset {
+  padding-top: 0.85rem;
+}
+
+.sim-dual-mount {
+  margin-bottom: 0.75rem;
+}
+
+/* --- Hour angle / altitude readouts ------------------------------------- */
+.sim-hourangle,
+.sim-altitude {
+  padding:   0.25rem 1rem 0.75rem;
+  min-width: 0;
+}
+
+.sim-altitude {
+  padding-top: 0;
+}
+
+.sim-ha-row {
+  display:         flex;
+  flex-wrap:       wrap;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             0.5rem 1rem;
+  margin-bottom:   0.5rem;
+}
+
+.sim-ha-readout {
+  font-size:   1.05rem;
+  font-weight: 600;
+}
+
+.sim-ha-check {
+  min-height: 2.25rem;
+}
+
+.sim-ha-check label {
+  font-size: 1rem;
+  cursor:    pointer;
+}
+
+.sim-ha-eqn {
+  margin:      0;
+  padding-top: 0.5rem;
+  /* border-top:  1px solid #e0e0e0; */
+  text-align:  center;
+  font-size:   0.85rem;
+  white-space: nowrap;
+  overflow-x:  auto;
+  overflow-y:  hidden;
+}
+
+.sim-ha-eqn em { font-style: italic; }
+
+.sim-panel { overflow-x: hidden; }
+
+@media (max-width: 56rem) {
+  .app-layout.sim-layout {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    max-width: 24rem;
+  }
+}
+
+@media (max-width: 30rem) {
+  body { font-size: 1.0625rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KL-UNL Astronomy Simulations — NMSU</title>
+  <meta name="description" content="Modernized, WCAG 2.2 Level AA accessible HTML5 astronomy education simulations preserving the legacy of Kevin Lee (University of Nebraska–Lincoln).">
+  <meta name="keywords" content="Astronomy education, undergraduate astronomy, Kevin Lee, UNL, NMSU, WCAG 2.2 AA, accessible simulations">
+  <link rel="icon" type="image/png" href="foundation/favicon.png">
+  <link href="foundation/kl-unl.css" type="text/css" rel="stylesheet" media="all">
+
+  <style>
+    /* Landing page layout — can be moved into a dedicated stylesheet later */
+    .landing-body {
+      max-width:        54rem;
+      margin:           0 auto;
+      padding:          1.5rem 1.25rem 3rem;
+      line-height:      1.6;
+      color:            #1a1a1a;
+      background-color: #ffffff;
+    }
+
+    .skip-link {
+      position:         absolute;
+      left:             -9999px;
+      top:              0.5rem;
+      padding:          0.5rem 1rem;
+      background-color: #0b3d91;
+      color:            #ffffff;
+      font-weight:      700;
+      text-decoration:  none;
+      border-radius:    0.25rem;
+      z-index:          1000;
+    }
+
+    .skip-link:focus {
+      left:             1rem;
+      outline:          3px solid #ffbf47;
+      outline-offset:   2px;
+    }
+
+    .landing-header {
+      border-bottom:    2px solid #d0d7de;
+      padding-bottom:   1.25rem;
+      margin-bottom:    2rem;
+    }
+
+    .landing-header h1 {
+      margin:           0 0 0.5rem;
+      font-size:        2rem;
+      line-height:      1.25;
+      color:            #0b2545;
+    }
+
+    .landing-subtitle {
+      margin:           0;
+      font-size:        1.1rem;
+      color:            #424a53;
+    }
+
+    .landing-section {
+      margin-bottom:    2.25rem;
+    }
+
+    .landing-section h2 {
+      font-size:        1.4rem;
+      color:            #0b2545;
+      border-bottom:    1px solid #e1e4e8;
+      padding-bottom:   0.35rem;
+      margin-bottom:    0.85rem;
+    }
+
+    .a11y-callout {
+      background-color: #f4f7fb;
+      border-left:      4px solid #0b3d91;
+      padding:          1rem 1.25rem;
+      border-radius:    0 0.25rem 0.25rem 0;
+      margin:           1rem 0;
+    }
+
+    .a11y-callout p:last-child {
+      margin-bottom:    0;
+    }
+
+    .sim-list {
+      list-style:       none;
+      padding:          0;
+      margin:           0;
+    }
+
+    .sim-list li {
+      border-bottom:    1px solid #eaeef2;
+    }
+
+    .sim-list a {
+      display:          inline-block;
+      padding:          0.6rem 0.25rem;   /* Meets WCAG 2.2 24x24px target size */
+      min-height:       24px;
+      font-size:        1.05rem;
+      color:            #0b3d91;
+      text-decoration:  underline;
+      text-underline-offset: 0.2em;
+    }
+
+    .sim-list a:hover {
+      color:            #062356;
+    }
+
+    .sim-list a:focus-visible,
+    .landing-body a:focus-visible {
+      outline:          3px solid #0b3d91;
+      outline-offset:   2px;
+      border-radius:    0.15rem;
+    }
+
+    .landing-footer {
+      margin-top:       3rem;
+      padding-top:      1rem;
+      border-top:       1px solid #d0d7de;
+      font-size:        0.95rem;
+      color:            #424a53;
+    }
+  </style>
+</head>
+
+<body class="landing-body">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="landing-header">
+    <h1>KL-UNL Astronomy Simulations</h1>
+    <p class="landing-subtitle">
+      Modernized, accessible HTML5 editions of Kevin Lee’s classic astronomy education simulations.
+    </p>
+  </header>
+
+  <main id="main-content">
+    <section class="landing-section" aria-labelledby="about-heading">
+      <h2 id="about-heading">About This Collection</h2>
+      <p>
+        These interactive simulations were originally created in Adobe Flash by the late
+        <strong>Kevin Lee</strong> in the Department of Physics and Astronomy at the
+        University of Nebraska–Lincoln (UNL). To preserve his enduring teaching legacy for
+        students and instructors everywhere, a volunteer team of astronomers is converting
+        the collection into open, browser-native HTML5, CSS, and JavaScript web applications.
+      </p>
+      <p>
+        The modernized simulations are freely available to the astronomical and educational
+        communities and are hosted at both their original home at UNL and here at
+        New Mexico State University (NMSU).
+      </p>
+    </section>
+
+    <section class="landing-section" aria-labelledby="accessibility-heading">
+      <h2 id="accessibility-heading">Accessibility Status</h2>
+      <p>
+        We are committed to making these astronomy simulations usable by all learners.
+        Each modernized simulation is designed and tested against
+        <strong>WCAG 2.2 Level AA</strong> guidelines.
+      </p>
+
+      <div class="a11y-callout">
+        <p><strong>What is built into the modernized simulations:</strong></p>
+        <ul>
+          <li><strong>Keyboard navigation:</strong> All controls can be operated without a mouse, with clear focus indicators.</li>
+          <li><strong>Screen reader support:</strong> Interactive controls and visual scenes provide live-region descriptions, tested with VoiceOver (macOS) and NVDA (Windows).</li>
+          <li><strong>Visual clarity &amp; motion control:</strong> High-contrast color palettes (meeting 4.5:1 text and 3:1 graphical contrast) and in-app reduced-motion options.</li>
+        </ul>
+      </div>
+
+      <p>
+        <strong>Current status:</strong> Modernization is an ongoing, multi-year effort across
+        more than 100 legacy simulations. The simulations listed below are currently undergoing
+        quality assurance and accessibility testing; additional simulations will be added as
+        they are completed.
+      </p>
+      <p>
+        <strong>Feedback welcome:</strong> If you encounter an accessibility barrier, notice
+        unexpected screen reader behavior, or have suggestions for improvement, please use
+        the feedback button inside any simulation or contact the NMSU GEAS project team at
+        <a href="mailto:geas@astronomy.nmsu.edu">geas@astronomy.nmsu.edu</a>.
+      </p>
+    </section>
+
+    <section class="landing-section" aria-labelledby="sims-heading">
+      <h2 id="sims-heading">Available Simulations (A–Z)</h2>
+      <ul class="sim-list">
+        <li><a href="Azimuth-Altitude-Demonstrator/index.html">Azimuth/Altitude Demonstrator</a></li>
+        <li><a href="Big-Dipper-3D/index.html">Big Dipper 3D</a></li>
+        <li><a href="Celestial-and-Horizon-Systems-Comparison/index.html">Celestial and Horizon Systems Comparison Demonstrator</a></li>
+        <li><a href="Celestial-Equatorial-RA-Dec-Demonstrator/index.html">Celestial-Equatorial (RA/Dec) Demonstrator</a></li>
+        <li><a href="center-of-mass-simulator/index.html">Center of Mass Simulator</a></li>
+        <li><a href="Ecliptic-Zodiac-Simulator/index.html">Ecliptic (Zodiac) Simulator</a></li>
+        <li><a href="Full-Moon-Declination-Demonstrator/index.html">Full Moon Declination Demonstrator</a></li>
+        <li><a href="Sun-Path-Demo/index.html">Paths of the Sun Demonstrator</a></li>
+        <li><a href="Sun-Motions-Overview/index.html">Sun Motions Overview</a></li>
+
+        <!-- Upcoming simulations in conversion / QA:
+        <li><a href="Antipodes-Explorer/index.html">Antipodes Explorer</a></li>
+        <li><a href="Basketball-Phases-Simulator/index.html">Basketball Phases Simulator</a></li>
+        <li><a href="Big-Dipper-Clock/index.html">Big Dipper Clock</a></li>
+        <li><a href="Blackbody-Explorer--NAAP-/index.html">Blackbody Explorer (NAAP)</a></li>
+        <li><a href="Daylight-Hour-Explorer/index.html">Daylight Hour Explorer</a></li>
+        <li><a href="Earth-Orbit-Plot/index.html">Earth Orbit Plot</a></li>
+        <li><a href="Eccentricity-Demonstrator/index.html">Eccentricity Demonstrator</a></li>
+        <li><a href="Eclipse-Shadow-Simulator/index.html">Eclipse Shadow Simulator</a></li>
+        <li><a href="Eclipse-Table/index.html">Eclipse Table</a></li>
+        <li><a href="Ecliptic-Simulator/index.html">Ecliptic Simulator</a></li>
+        <li><a href="Epicycles-Demo/index.html">Epicycles Demo</a></li>
+        <li><a href="Gravity-Algebra/index.html">Gravity Algebra</a></li>
+        <li><a href="Heliacal-Rising-Simulator/index.html">Heliacal Rising Simulator</a></li>
+        <li><a href="Hydrogen-Atom-Simulator-v3---claude/index.html">Hydrogen Atom Simulator</a></li>
+        <li><a href="Keplers-Third-Law/index.html">Kepler's Third Law</a></li>
+        <li><a href="Longitude-Latitude-Demo/index.html">Longitude-Latitude Demo</a></li>
+        <li><a href="Lookback-Time-Simulator/index.html">Lookback Time Simulator</a></li>
+        <li><a href="Lunar-Phase-Quizzer/index.html">Lunar Phase Quizzer</a></li>
+        <li><a href="Lunar-Phases-Simulator/index.html">Lunar Phases Simulator</a></li>
+        <li><a href="Moon-Inclination-Demo/index.html">Moon Inclination Demo</a></li>
+        <li><a href="Newton-s-Law-of-Gravity-Calculator/index.html">Newton's Law of Gravity Calculator</a></li>
+        <li><a href="Obliquity-Simulator/index.html">Obliquity Simulator</a></li>
+        <li><a href="Phases-of-Venus/index.html">Phases of Venus</a></li>
+        <li><a href="Planetary-Configurations-Simulator--NAAP-/index.html">Planetary Configurations Simulator (NAAP)</a></li>
+        <li><a href="Planetary-Orbit-Simulator/index.html">Planetary Orbit Simulator</a></li>
+        <li><a href="Ptolemaic-Orbits-of-Mars/index.html">Ptolemaic Orbits of Mars</a></li>
+        <li><a href="Ptolemaic-Phases-of-Venus/index.html">Ptolemaic Phases of Venus</a></li>
+        <li><a href="Sidereal-and-Solar-Time-Simulation---claude/index.html">Sidereal and Solar Time Simulation</a></li>
+        <li><a href="Sidereal-Time-and-Hour-Angle-Demo/index.html">Sidereal Time and Hour Angle Demo</a></li>
+        <li><a href="Small-Angle-Demo-v2---claude/index.html">Small Angle Demo</a></li>
+        <li><a href="Sun-Motion-Demo/index.html">Sun Motion Demo</a></li>
+        -->
+      </ul>
+    </section>
+  </main>
+
+  <footer class="landing-footer">
+    <p>
+      Hosted by the Department of Astronomy, New Mexico State University (GEAS Project).
+      Accessibility status last updated: <time datetime="2026-12-02">December 2, 2026</time>.
+    </p>
+  </footer>
+</body>
+</html>

@@ -16,7 +16,7 @@ import {
   CelestialSphere, Circle, Line, CSObject,
   CELESTIAL_SPHERE_COLORS,
   D2R, R2D, HALF_PI, 
-  strokeCirclePaths, drawLineLayer
+  strokeCirclePaths, drawLineLayer, FOX_ART
 } from '../foundation/js/kl-unl-celestial-sphere.js';
 
 import { GlobeComponent, drawGlobeDisk } from '../foundation/js/kl-unl-globe.js';
@@ -34,7 +34,7 @@ import {
 
 import { DualControl } from '../foundation/js/kl-unl-dual-control.js';
 
-import { EARTH_SHORES } from '../foundation/js/kl-unl-earth-shores.js';
+import { EARTH_SHORES_LO } from '../foundation/js/kl-unl-earth-shores.js';
 
 logAct('INIT_celestialhorizon');
 
@@ -83,7 +83,7 @@ const ART = {
   globeWater:    { src: 'images/globe-water.svg',         w:  80,    h:  80,   ox:  40,    oy:  40    },
   globeLand:     { src: 'images/globe-land.svg',          w:  80,    h:  80,   ox:  40,    oy:  40    },
   observerDot:   { src: 'images/observer-dot_green.png',  w:   8.5,  h:   8.5, ox:   4.25, oy:   4.25 },
-  stickfigure:   { src: 'images/fox02.png',               w:  34.5,  h:  50,   ox:   17.25,oy:   42.5 }
+  stickfigure:   { src: '../foundation/images/fox02.png', ...FOX_ART }
 };
 
 function loadArt() {
@@ -729,7 +729,7 @@ function initSphere() {
     new PlacedObject(globeSphere, 'dot', new ObserverDotInst(),
       { x: 0, y: 0, z: 0, system: 'horizon' }));
 
-  globeComponent = new GlobeComponent(globeSphere, { shoreData: EARTH_SHORES });
+  globeComponent = new GlobeComponent(globeSphere, { shoreData: EARTH_SHORES_LO });
   globeComponent.setPrecessionAngle(0);
   globeComponent.setRotationAngle(0);
 
